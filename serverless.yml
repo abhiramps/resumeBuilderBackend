@@ -11,6 +11,7 @@ build:
     sourcemap: false
     exclude:
       - 'aws-sdk'
+      - '@sparticuz/chromium'
     external:
       - '@sparticuz/chromium'
     target: node22
@@ -37,12 +38,14 @@ provider:
     FRONTEND_URL: ${env:FRONTEND_URL}
     LOG_LEVEL: ${env:LOG_LEVEL}
     PORT: ${env:PORT}
+    PDF_SERVICE_URL: ${env:PDF_SERVICE_URL}
   httpApi:
     cors:
       allowedOrigins:
         - https://resume-builder-seven-mu.vercel.app
         - https://resumebuildr.org
         - https://www.resumebuildr.org
+        - https://dev.resumebuildr.org
         - http://localhost:3000
       allowedHeaders:
         - Content-Type
@@ -132,8 +135,10 @@ functions:
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)
     timeout: 30 # Generating PDF might take a few seconds
     ephemeralStorageSize: 2048 # Increase tmp storage for Chromium extraction
+    environment:
+      FONTCONFIG_PATH: /opt/fonts
     layers:
-      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:2
+      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:5
     events:
       - httpApi:
           path: /resumes/export

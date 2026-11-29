@@ -1,75 +1,110 @@
-
 import puppeteer, { Browser } from 'puppeteer-core';
 
-export class PdfService {
-  private static async getBrowser(): Promise<Browser> {
-    const isOffline = process.env.IS_OFFLINE;
-    const isLambda = !isOffline && (process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.AWS_EXECUTION_ENV);
+import { logger } from '../utils/logger';
 
-    let executablePath: string;
-    let args: string[] = [];
 
-    if (isLambda) {
-      console.log('Running in Lambda environment');
 
-      // Use @sparticuz/chromium for Lambda (from Layer)
-      try {
-        const chromium = await import('@sparticuz/chromium');
-        executablePath = await chromium.default.executablePath();
-        console.log('Chromium executable path:', executablePath);
+// Module-scope cache: persists across warm Lambda invocations.
+// Launching Chromium is ~1s; reusing it keeps subsequent exports fast.
+let cachedBrowser: Browser | null = null;
+let launchPromise: Promise<Browser> | null = null;
 
-        if (!executablePath) {
-          throw new Error('Chromium executable path is undefined');
-        }
+async function launchBrowser(): Promise<Browser> {
+  const isOffline = process.env.IS_OFFLINE;
+  const isLambda = !isOffline && (process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.AWS_EXECUTION_ENV);
 
-        args = [
-          ...chromium.default.args,
-          '--disable-dev-shm-usage', // Important for Lambda
-          '--single-process',
-        ];
 
-        console.log('Chromium args:', args);
-      } catch (error) {
-        console.error('Error getting Chromium executable path:', error);
-        throw error;
-      }
-    } else {
-      console.log('Running in local environment');
-      // Local development fallback paths
-      const platform = process.platform;
-      if (platform === 'darwin') {
-        executablePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-      } else if (platform === 'win32') {
-        executablePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-      } else {
-        executablePath = '/usr/bin/google-chrome'; // Linux fallback
-      }
+  let executablePath: string;
+  let args: string[] = [];
+
+  if (isLambda) {
+    const chromium = await import('@sparticuz/chromium');
+    // PDF rendering does not need WebGL/SwiftShader; disabling it saves cold-start time and memory.
+    chromium.default.setGraphicsMode = false;
+    executablePath = await chromium.default.executablePath();
+
+    if (!executablePath) {
+      throw new Error('Chromium executable path is undefined');
     }
 
-    console.log('Launching browser with executablePath:', executablePath);
+    args = [
+      ...chromium.default.args,
+      '--disable-dev-shm-usage',
+    ];
+  } else {
+    const platform = process.platform;
+    if (platform === 'darwin') {
+      executablePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    } else if (platform === 'win32') {
+      executablePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+    } else {
+      executablePath = '/usr/bin/google-chrome';
+    }
 
-    return puppeteer.launch({
-      args,
-      defaultViewport: { width: 1920, height: 1080 },
-      executablePath,
-      headless: true,
-    });
+    // Chromium refuses to start as root without these flags. Local dev
+    // (especially inside containers) often runs as root, so pass them
+    // unconditionally for the local branch — they're a no-op for non-root.
+    args = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'];
   }
 
-  static async generatePdf(html: string, css: string): Promise<Buffer> {
-    let browser: Browser | null = null;
-    try {
-      browser = await this.getBrowser();
-      const page = await browser.newPage();
+  logger.info('Launching Chromium', { executablePath, isLambda: !!isLambda });
 
-      // Wrap content in full HTML structure with tailwind-like base styles
+  return puppeteer.launch({
+    args,
+    defaultViewport: { width: 1920, height: 1080 },
+    executablePath,
+    headless: true,
+  });
+}
+
+async function getBrowser(): Promise<Browser> {
+  if (cachedBrowser && cachedBrowser.connected) {
+    return cachedBrowser;
+  }
+
+  // Dedupe concurrent launch attempts (warm container, two requests racing).
+  if (launchPromise) {
+    return launchPromise;
+
+
+  }
+
+  launchPromise = launchBrowser()
+    .then((browser) => {
+      cachedBrowser = browser;
+      browser.on('disconnected', () => {
+        if (cachedBrowser === browser) {
+          cachedBrowser = null;
+        }
+      });
+      return browser;
+    })
+    .finally(() => {
+      launchPromise = null;
+    });
+
+  return launchPromise;
+}
+
+export class PdfService {
+  static async generatePdf(html: string, css: string): Promise<Buffer> {
+    const browser = await getBrowser();
+    const page = await browser.newPage();
+
+    try {
       const fullHtml = `
         <!DOCTYPE html>
         <html>
           <head>
             <meta charset="UTF-8">
             <style>
-              /* Tailwind-like base reset */
+              @font-face {
+                font-family: 'Inter';
+                font-style: normal;
+                font-weight: 300 700;
+                font-display: swap;
+                src: url(data:font/woff2;base64,${INTER_FONT_BASE64}) format('woff2');
+              }
               *, ::before, ::after {
                 box-sizing: border-box;
                 border-width: 0;
@@ -83,8 +118,9 @@ export class PdfService {
                 print-color-adjust: exact;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
               }
-              /* Inject received CSS */
+              * { font-family: inherit; }
               ${css}
             </style>
           </head>
@@ -94,40 +130,28 @@ export class PdfService {
         </html>
       `;
 
-      // Set content and wait for fonts to load
       await page.setContent(fullHtml, {
         waitUntil: 'networkidle0',
-        timeout: 30000
+        timeout: 30000,
       });
 
-      // Wait for fonts to be loaded
-      await page.evaluateHandle('document.fonts.ready');
+      await page.evaluate('document.fonts.ready');
 
-      // Generate PDF
-      // We want standard Letter size, no headers/footers, and print background colors
-      // Margins are primarily handled by the CSS @page directive, but we can set a fallback here or 0 if CSS handles it.
-      // Ideally, we respect the CSS @page rules.
       const pdfBuffer = await page.pdf({
         format: 'Letter',
         printBackground: true,
         displayHeaderFooter: false,
-        margin: {
-          top: '0px',
-          bottom: '0px',
-          left: '0px',
-          right: '0px'
-        },
-        preferCSSPageSize: true // Respect @page rules from CSS
+        margin: { top: '0px', bottom: '0px', left: '0px', right: '0px' },
+        preferCSSPageSize: true,
       });
 
       return Buffer.from(pdfBuffer);
     } catch (error) {
-      console.error('Error generating PDF:', error);
+      logger.error('Error generating PDF', { error });
       throw error;
     } finally {
-      if (browser) {
-        await browser.close();
-      }
+      // Close the page to free memory; keep the browser alive for the next invocation.
+      await page.close().catch((err) => logger.warn('page.close failed', { err }));
     }
   }
 }
