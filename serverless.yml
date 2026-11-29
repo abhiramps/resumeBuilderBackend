@@ -44,6 +44,7 @@ provider:
         - https://resume-builder-seven-mu.vercel.app
         - https://resumebuildr.org
         - https://www.resumebuildr.org
+        - https://dev.resumebuildr.org
         - http://localhost:3000
       allowedHeaders:
         - Content-Type
