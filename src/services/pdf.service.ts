@@ -86,25 +86,30 @@ async function getBrowser(): Promise<Browser> {
   return launchPromise;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class PdfService {
-  static async generatePdf(html: string, css: string): Promise<Buffer> {
+  static async generatePdf(html: string, css: string, title?: string): Promise<Buffer> {
     const browser = await getBrowser();
     const page = await browser.newPage();
 
     try {
+      const safeTitle = escapeHtml((title || 'Resume').trim() || 'Resume');
       const fullHtml = `
         <!DOCTYPE html>
         <html>
           <head>
             <meta charset="UTF-8">
+            <title>${safeTitle}</title>
             <style>
-              @font-face {
-                font-family: 'Inter';
-                font-style: normal;
-                font-weight: 300 700;
-                font-display: swap;
-                src: url(data:font/woff2;base64,${INTER_FONT_BASE64}) format('woff2');
-              }
+              /* Tailwind-like base reset */
               *, ::before, ::after {
                 box-sizing: border-box;
                 border-width: 0;
@@ -118,9 +123,8 @@ export class PdfService {
                 print-color-adjust: exact;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
-                font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
               }
-              * { font-family: inherit; }
+              /* Inject received CSS */
               ${css}
             </style>
           </head>
