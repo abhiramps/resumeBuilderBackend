@@ -98,13 +98,7 @@ export class PdfService {
           <head>
             <meta charset="UTF-8">
             <style>
-              @font-face {
-                font-family: 'Inter';
-                font-style: normal;
-                font-weight: 300 700;
-                font-display: swap;
-                src: url(data:font/woff2;base64,${INTER_FONT_BASE64}) format('woff2');
-              }
+              /* Tailwind-like base reset */
               *, ::before, ::after {
                 box-sizing: border-box;
                 border-width: 0;
@@ -118,9 +112,8 @@ export class PdfService {
                 print-color-adjust: exact;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
-                font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
               }
-              * { font-family: inherit; }
+              /* Inject received CSS */
               ${css}
             </style>
           </head>
