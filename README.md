@@ -101,15 +101,26 @@ npm run prisma:studio
 
 ## Deployment
 
-### Deploy to staging:
+### Deploy to dev (`https://dev-api.resumebuildr.org`):
 ```bash
 npm run deploy:dev
 ```
 
-### Deploy to production:
+### Deploy to production (`https://api.resumebuildr.org`):
 ```bash
 npm run deploy:prod
 ```
+
+### Rebuild & publish the Chromium + Fonts Lambda Layer:
+```bash
+npm run layer:publish
+```
+
+## PDF Export, Font Parity & Bundle Size Architecture
+
+- **Server-side PDF generation (`POST /resumes/export`):** Handled by the `exportPdf` Lambda using `puppeteer-core` + `@sparticuz/chromium` loaded from the `chromium-sparticuz` Lambda Layer (`3008 MB` memory, `2048 MB` ephemeral storage, warm browser reuse, `setGraphicsMode = false`).
+- **Bundle size optimization (68–70 MB → 370 kB–1.8 MB):** `@sparticuz/chromium` is configured in **both** `build.esbuild.external` and `build.esbuild.exclude` in `serverless.yml`, keeping it as a runtime layer import without copying `node_modules/@sparticuz/chromium` into any of the 7 function zips.
+- **Deployed PDF font parity:** `scripts/build-chromium-layer.sh` bundles `@sparticuz/chromium` (+ runtime deps `tar-fs`, `follow-redirects`) along with 21 open-source, metrically-compatible TTF font files in `/opt/fonts/` (`Arimo` for Arial/Helvetica, `Tinos` for Times New Roman, `Gelasio` for Georgia, `Carlito` for Calibri, and `Inter`) plus `/opt/fonts/fonts.conf`. `exportPdf` sets `FONTCONFIG_PATH=/opt/fonts` so Chromium renders every resume font identically to the frontend canvas instead of falling back to `Open Sans`.
 
 ## Environment Variables
 
