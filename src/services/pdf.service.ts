@@ -1,6 +1,8 @@
-
 import puppeteer, { Browser } from 'puppeteer-core';
+
 import { logger } from '../utils/logger';
+
+
 
 // Module-scope cache: persists across warm Lambda invocations.
 // Launching Chromium is ~1s; reusing it keeps subsequent exports fast.
@@ -10,6 +12,7 @@ let launchPromise: Promise<Browser> | null = null;
 async function launchBrowser(): Promise<Browser> {
   const isOffline = process.env.IS_OFFLINE;
   const isLambda = !isOffline && (process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.AWS_EXECUTION_ENV);
+
 
   let executablePath: string;
   let args: string[] = [];
@@ -62,6 +65,8 @@ async function getBrowser(): Promise<Browser> {
   // Dedupe concurrent launch attempts (warm container, two requests racing).
   if (launchPromise) {
     return launchPromise;
+
+
   }
 
   launchPromise = launchBrowser()
@@ -93,7 +98,13 @@ export class PdfService {
           <head>
             <meta charset="UTF-8">
             <style>
-              /* Tailwind-like base reset */
+              @font-face {
+                font-family: 'Inter';
+                font-style: normal;
+                font-weight: 300 700;
+                font-display: swap;
+                src: url(data:font/woff2;base64,${INTER_FONT_BASE64}) format('woff2');
+              }
               *, ::before, ::after {
                 box-sizing: border-box;
                 border-width: 0;
@@ -107,8 +118,9 @@ export class PdfService {
                 print-color-adjust: exact;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
               }
-              /* Inject received CSS */
+              * { font-family: inherit; }
               ${css}
             </style>
           </head>
