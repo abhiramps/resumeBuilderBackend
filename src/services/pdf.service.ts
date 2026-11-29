@@ -16,6 +16,8 @@ async function launchBrowser(): Promise<Browser> {
 
   if (isLambda) {
     const chromium = await import('@sparticuz/chromium');
+    // PDF rendering does not need WebGL/SwiftShader; disabling it saves cold-start time and memory.
+    chromium.default.setGraphicsMode = false;
     executablePath = await chromium.default.executablePath();
 
     if (!executablePath) {
@@ -25,7 +27,6 @@ async function launchBrowser(): Promise<Browser> {
     args = [
       ...chromium.default.args,
       '--disable-dev-shm-usage',
-      '--single-process',
     ];
   } else {
     const platform = process.platform;
@@ -122,7 +123,7 @@ export class PdfService {
         timeout: 30000,
       });
 
-      await page.evaluateHandle('document.fonts.ready');
+      await page.evaluate('document.fonts.ready');
 
       const pdfBuffer = await page.pdf({
         format: 'Letter',

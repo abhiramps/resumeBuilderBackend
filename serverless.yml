@@ -11,6 +11,7 @@ build:
     sourcemap: false
     exclude:
       - 'aws-sdk'
+      - '@sparticuz/chromium'
     external:
       - '@sparticuz/chromium'
     target: node22
@@ -132,8 +133,10 @@ functions:
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)
     timeout: 30 # Generating PDF might take a few seconds
     ephemeralStorageSize: 2048 # Increase tmp storage for Chromium extraction
+    environment:
+      FONTCONFIG_PATH: /opt/fonts
     layers:
-      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:2
+      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:5
     events:
       - httpApi:
           path: /resumes/export
