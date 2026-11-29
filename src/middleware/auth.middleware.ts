@@ -10,14 +10,30 @@ export interface AuthRequest extends Request {
         role?: string;
     };
     supabaseUser?: User;
+    accessToken?: string;
 }
 
 // Token verification cache. Each Supabase getUser call is a network round-trip
 // (~50-200ms); caching results keyed by token avoids re-validating the same JWT
-// on every request to a warm Lambda container.
+// on every request to a warm Lambda container. Keep TTL short (60s) and evict
+// explicitly on sign-out / account deletion to limit revocation lag.
 const TOKEN_CACHE_MAX = 500;
-const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
+const TOKEN_CACHE_TTL_MS = 60 * 1000;
 const tokenCache = new Map<string, { user: User; expiresAt: number }>();
+
+export function evictToken(token?: string | null): void {
+    if (token) {
+        tokenCache.delete(token);
+    }
+}
+
+export function extractBearerToken(authHeader?: string): string | null {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return null;
+    }
+    const token = authHeader.slice('Bearer '.length).trim();
+    return token.length > 0 ? token : null;
+}
 
 function decodeJwtExpMs(token: string): number | null {
     const parts = token.split('.');
@@ -63,13 +79,12 @@ export const authenticate = async (
     next: NextFunction
 ) => {
     try {
-        const authHeader = req.headers.authorization;
+        const token = extractBearerToken(req.headers.authorization);
 
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        if (!token) {
             throw new UnauthorizedError('Missing or invalid authorization header');
         }
 
-        const token = authHeader.replace('Bearer ', '');
         const user = await verifyToken(token);
 
         if (!user) {
@@ -81,6 +96,7 @@ export const authenticate = async (
             email: user.email!,
         };
         req.supabaseUser = user;
+        req.accessToken = token;
 
         next();
     } catch (error) {
@@ -94,10 +110,9 @@ export const optionalAuth = async (
     next: NextFunction
 ) => {
     try {
-        const authHeader = req.headers.authorization;
+        const token = extractBearerToken(req.headers.authorization);
 
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-            const token = authHeader.replace('Bearer ', '');
+        if (token) {
             const user = await verifyToken(token);
 
             if (user) {
@@ -106,6 +121,7 @@ export const optionalAuth = async (
                     email: user.email!,
                 };
                 req.supabaseUser = user;
+                req.accessToken = token;
             }
         }
 

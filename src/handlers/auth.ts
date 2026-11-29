@@ -4,10 +4,20 @@ import express, { Router } from 'express';
 import helmet from 'helmet';
 import { AuthService } from '../services/auth.service';
 import { validateRequest } from '../middleware/validation.middleware';
-import { signUpSchema, signInSchema, resetPasswordSchema } from '../validators/auth.validators';
+import {
+    signUpSchema,
+    signInSchema,
+    resetPasswordSchema,
+    refreshTokenSchema,
+    verifyEmailSchema,
+    resendVerificationSchema,
+} from '../validators/auth.validators';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { errorHandler } from '../middleware/error.middleware';
 import { requestLogger } from '../middleware/request-logger.middleware';
+import { BadRequestError } from '../utils/errors';
+
+const ALLOWED_OAUTH_PROVIDERS = new Set(['google', 'github']);
 
 const app = express();
 const router = Router();
@@ -40,10 +50,9 @@ router.post('/signin', validateRequest(signInSchema), async (req, res, next) => 
 });
 
 // Sign out
-router.post('/signout', async (req, res, next) => {
+router.post('/signout', authenticate, async (req: AuthRequest, res, next) => {
     try {
-        const token = req.headers.authorization?.replace('Bearer ', '');
-        await authService.signOut(token!);
+        await authService.signOut(req.accessToken!);
         res.json({ message: 'Signed out successfully' });
     } catch (error) {
         next(error);
@@ -60,22 +69,52 @@ router.post('/reset-password', validateRequest(resetPasswordSchema), async (req,
     }
 });
 
-// OAuth sign in
-router.get('/oauth/:provider', async (req, res, next) => {
+// Verify email
+router.post('/verify', validateRequest(verifyEmailSchema), async (req, res, next) => {
     try {
-        const { provider } = req.params;
-        const result = await authService.signInWithOAuth(provider as 'google' | 'github');
+        await authService.verifyEmail(req.body.token);
+        res.json({ message: 'Email verified successfully' });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// Resend verification email
+router.post(
+    '/verification/resend',
+    validateRequest(resendVerificationSchema),
+    async (req, res, next) => {
+        try {
+            await authService.resendVerificationEmail(req.body.email);
+            res.json({ message: 'Verification email sent' });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// OAuth callback (must be registered BEFORE /oauth/:provider to avoid route shadowing)
+router.get('/oauth/callback', async (req, res, next) => {
+    try {
+        const { code } = req.query;
+        if (typeof code !== 'string' || !code.trim()) {
+            throw new BadRequestError('Missing OAuth authorization code', 'VALIDATION_ERROR');
+        }
+        const result = await authService.handleOAuthCallback(code);
         res.json(result);
     } catch (error) {
         next(error);
     }
 });
 
-// OAuth callback
-router.get('/oauth/callback', async (req, res, next) => {
+// OAuth sign in
+router.get('/oauth/:provider', async (req, res, next) => {
     try {
-        const { code } = req.query;
-        const result = await authService.handleOAuthCallback(code as string);
+        const { provider } = req.params;
+        if (!ALLOWED_OAUTH_PROVIDERS.has(provider)) {
+            throw new BadRequestError('Unsupported OAuth provider', 'INVALID_OAUTH_PROVIDER');
+        }
+        const result = await authService.signInWithOAuth(provider as 'google' | 'github');
         res.json(result);
     } catch (error) {
         next(error);
@@ -96,7 +135,7 @@ router.get('/session', authenticate, async (req: AuthRequest, res, next) => {
 });
 
 // Refresh token
-router.post('/refresh', async (req, res, next) => {
+router.post('/refresh', validateRequest(refreshTokenSchema), async (req, res, next) => {
     try {
         const { refresh_token } = req.body;
         const result = await authService.refreshSession(refresh_token);
