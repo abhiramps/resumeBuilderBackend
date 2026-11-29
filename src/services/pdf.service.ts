@@ -86,17 +86,28 @@ async function getBrowser(): Promise<Browser> {
   return launchPromise;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class PdfService {
-  static async generatePdf(html: string, css: string): Promise<Buffer> {
+  static async generatePdf(html: string, css: string, title?: string): Promise<Buffer> {
     const browser = await getBrowser();
     const page = await browser.newPage();
 
     try {
+      const safeTitle = escapeHtml((title || 'Resume').trim() || 'Resume');
       const fullHtml = `
         <!DOCTYPE html>
         <html>
           <head>
             <meta charset="UTF-8">
+            <title>${safeTitle}</title>
             <style>
               /* Tailwind-like base reset */
               *, ::before, ::after {

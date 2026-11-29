@@ -13,7 +13,7 @@ app.use(express.json({ limit: '10mb' })); // Increase limit for large HTML/CSS p
 
 app.post('/resumes/export', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { html, css } = req.body;
+    const { html, css, title } = req.body;
 
     if (!html) {
       res.status(400).json({ success: false, message: 'HTML content is required' });
@@ -21,7 +21,11 @@ app.post('/resumes/export', async (req: Request, res: Response): Promise<void> =
     }
 
     console.log('Generating PDF...');
-    const pdfBuffer = await PdfService.generatePdf(html, css);
+    const pdfBuffer = await PdfService.generatePdf(
+      html,
+      css,
+      typeof title === 'string' ? title : undefined
+    );
     
     console.log('PDF generated successfully, size:', pdfBuffer.length);
 
