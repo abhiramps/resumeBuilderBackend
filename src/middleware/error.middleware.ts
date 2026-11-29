@@ -3,18 +3,56 @@ import { AppError } from '../utils/errors';
 import logger from '../utils/logger';
 import { config } from '../config';
 
+const SENSITIVE_KEYS = new Set([
+    'password',
+    'newpassword',
+    'confirmpassword',
+    'currentpassword',
+    'token',
+    'access_token',
+    'accesstoken',
+    'refresh_token',
+    'refreshtoken',
+    'authorization',
+    'secret',
+    'code',
+]);
+
+export function sanitizeForLog(value: unknown, depth = 0): unknown {
+    if (value === null || value === undefined || depth > 5) {
+        return value;
+    }
+    if (Array.isArray(value)) {
+        return value.map((item) => sanitizeForLog(item, depth + 1));
+    }
+    if (typeof value === 'object') {
+        const sanitized: Record<string, unknown> = {};
+        for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+            if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+                sanitized[key] = '[REDACTED]';
+            } else {
+                sanitized[key] = sanitizeForLog(val, depth + 1);
+            }
+        }
+        return sanitized;
+    }
+    return value;
+}
+
+const isProductionEnv = () => config.env === 'production' || config.env === 'prod';
+
 export const errorHandler = (
     err: Error,
     req: Request,
     res: Response,
     _next: NextFunction
 ) => {
-    // Log error with context
+    // Log error with sanitized context (never log plaintext passwords or tokens)
     const errorContext = {
         method: req.method,
         path: req.path,
-        query: req.query,
-        body: req.body,
+        query: sanitizeForLog(req.query),
+        body: sanitizeForLog(req.body),
         ip: req.ip,
         userAgent: req.get('user-agent'),
     };
@@ -47,7 +85,7 @@ export const errorHandler = (
         success: false,
         error: {
             code: 'INTERNAL_SERVER_ERROR',
-            message: config.env === 'production'
+            message: isProductionEnv()
                 ? 'An unexpected error occurred'
                 : err.message,
         },

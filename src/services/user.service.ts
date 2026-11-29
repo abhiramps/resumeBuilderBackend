@@ -1,46 +1,70 @@
-import { supabase } from '../utils/supabase';
-import { UpdateUserData, UserProfile } from '../types/user.types';
+import { prisma } from '../utils/prisma';
+import { supabaseAdmin } from '../utils/supabase';
+import { evictToken } from '../middleware/auth.middleware';
+import { serializeBigInt } from '../utils/serialization';
+import { NotFoundError } from '../utils/errors';
+
+export interface SafeProfileUpdate {
+    fullName?: string;
+    avatarUrl?: string | null;
+}
 
 export class UserService {
-    async getProfile(userId: string): Promise<UserProfile> {
-        const { data, error } = await supabase
-            .from('users')
-            .select('*')
-            .eq('id', userId)
-            .single();
+    async getProfile(userId: string): Promise<any> {
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+        });
 
-        if (error) throw error;
-        return data;
+        if (!user || !user.isActive) {
+            throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
+        }
+
+        return serializeBigInt(user);
     }
 
-    async updateProfile(userId: string, updates: UpdateUserData): Promise<UserProfile> {
-        const { data, error } = await supabase
-            .from('users')
-            .update(updates)
-            .eq('id', userId)
-            .select()
-            .single();
+    async updateProfile(userId: string, updates: SafeProfileUpdate): Promise<any> {
+        // Explicit field allowlist prevents mass assignment of subscription/billing/active flags
+        const data: { fullName?: string; avatarUrl?: string | null } = {};
+        if (updates.fullName !== undefined) {
+            data.fullName = updates.fullName;
+        }
+        if (updates.avatarUrl !== undefined) {
+            data.avatarUrl = updates.avatarUrl;
+        }
 
-        if (error) throw error;
-        return data;
+        const user = await prisma.user.update({
+            where: { id: userId },
+            data,
+        });
+
+        return serializeBigInt(user);
     }
 
-    async deleteAccount(userId: string): Promise<void> {
-        // Soft delete - mark as inactive
-        const { error } = await supabase
-            .from('users')
-            .update({ is_active: false, deleted_at: new Date().toISOString() })
-            .eq('id', userId);
+    async deleteAccount(userId: string, accessToken?: string): Promise<void> {
+        // Evict active token from local verification cache immediately
+        evictToken(accessToken);
 
-        if (error) throw error;
+        // Soft-delete in Postgres
+        await prisma.user.update({
+            where: { id: userId },
+            data: {
+                isActive: false,
+                deletedAt: new Date(),
+            },
+        });
+
+        // Permanently delete the user in Supabase Auth so existing sessions are
+        // invalidated and the account can no longer obtain new JWTs
+        const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+        if (error) {
+            throw error;
+        }
     }
 
-    async updatePreferences(userId: string, preferences: any): Promise<void> {
-        const { error } = await supabase
-            .from('users')
-            .update({ preferences })
-            .eq('id', userId);
-
-        if (error) throw error;
+    async updatePreferences(userId: string, preferences: Record<string, unknown>): Promise<void> {
+        await prisma.user.update({
+            where: { id: userId },
+            data: { preferences: preferences as any },
+        });
     }
 }

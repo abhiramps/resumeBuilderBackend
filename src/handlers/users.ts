@@ -4,6 +4,8 @@ import express, { Router } from 'express';
 import helmet from 'helmet';
 import { UserService } from '../services/user.service';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { validateRequest } from '../middleware/validation.middleware';
+import { updateProfileSchema } from '../validators/auth.validators';
 import { errorHandler } from '../middleware/error.middleware';
 import { requestLogger } from '../middleware/request-logger.middleware';
 
@@ -27,20 +29,25 @@ router.get('/me', authenticate, async (req: AuthRequest, res, next) => {
     }
 });
 
-// Update profile
-router.put('/me', authenticate, async (req: AuthRequest, res, next) => {
-    try {
-        const profile = await userService.updateProfile(req.user!.id, req.body);
-        res.json(profile);
-    } catch (error) {
-        next(error);
+// Update profile (strictly allowlisted fields via updateProfileSchema)
+router.put(
+    '/me',
+    authenticate,
+    validateRequest(updateProfileSchema),
+    async (req: AuthRequest, res, next) => {
+        try {
+            const profile = await userService.updateProfile(req.user!.id, req.body);
+            res.json(profile);
+        } catch (error) {
+            next(error);
+        }
     }
-});
+);
 
 // Delete account
 router.delete('/me', authenticate, async (req: AuthRequest, res, next) => {
     try {
-        await userService.deleteAccount(req.user!.id);
+        await userService.deleteAccount(req.user!.id, req.accessToken);
         res.json({ message: 'Account deleted successfully' });
     } catch (error) {
         next(error);

@@ -1,13 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 import logger from '../utils/logger';
+import { sanitizeForLog } from './error.middleware';
 
 export const requestLogger = (req: Request, res: Response, next: NextFunction) => {
     const start = Date.now();
 
-    // Log request
+    // Log request (sanitize query params to avoid leaking OAuth codes/tokens)
     logger.info(`→ ${req.method} ${req.path}`, {
-        query: Object.keys(req.query).length > 0 ? req.query : undefined,
-        body: req.method !== 'GET' && Object.keys(req.body).length > 0 ? '...' : undefined,
+        query: Object.keys(req.query).length > 0 ? sanitizeForLog(req.query) : undefined,
+        body: req.method !== 'GET' && req.body && Object.keys(req.body).length > 0 ? '...' : undefined,
         ip: req.ip,
     });
 
