@@ -144,10 +144,25 @@ functions:
           path: /resumes/export
           method: POST
 
+  keepAlive:
+    handler: src/handlers/keepAlive.handler
+    memorySize: 256
+    timeout: 15
+    logRetentionInDays: 14
+    events:
+      - schedule:
+          rate: rate(12 hours)
+          method: eventBridge
+          enabled: ${self:custom.keepAliveEnabled.${self:provider.stage}, false}
+          description: Keep Supabase free-tier Postgres database active
+
 plugins:
   - serverless-offline
 
 custom:
+  keepAliveEnabled:
+    production: true
+    dev: false
   serverless-offline:
     httpPort: ${self:provider.environment.PORT}
     noPrependStageInUrl: true
