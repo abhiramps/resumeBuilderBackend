@@ -14,12 +14,12 @@ build:
       - '@sparticuz/chromium'
     external:
       - '@sparticuz/chromium'
-    target: node22
+    target: node24
     platform: node
 
 provider:
   name: aws
-  runtime: nodejs22.x
+  runtime: nodejs24.x
   region: ap-south-1
   stage: ${opt:stage, 'dev'}
   profile: personal
@@ -138,16 +138,31 @@ functions:
     environment:
       FONTCONFIG_PATH: /opt/fonts
     layers:
-      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:5
+      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:6
     events:
       - httpApi:
           path: /resumes/export
           method: POST
 
+  keepAlive:
+    handler: src/handlers/keepAlive.handler
+    memorySize: 256
+    timeout: 15
+    logRetentionInDays: 14
+    events:
+      - schedule:
+          rate: rate(12 hours)
+          method: eventBridge
+          enabled: ${self:custom.keepAliveEnabled.${self:provider.stage}, false}
+          description: Keep Supabase free-tier Postgres database active
+
 plugins:
   - serverless-offline
 
 custom:
+  keepAliveEnabled:
+    production: true
+    dev: false
   serverless-offline:
     httpPort: ${self:provider.environment.PORT}
     noPrependStageInUrl: true

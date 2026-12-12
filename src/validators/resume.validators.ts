@@ -33,8 +33,8 @@ const experienceSchema = Joi.object({
     endDate: Joi.string().optional().allow(''),
     current: Joi.boolean().optional(),
     description: Joi.string().optional().allow('').max(2000),
-    highlights: Joi.array().items(Joi.string().max(500)).optional(),
-    achievements: Joi.array().items(Joi.string().max(500)).optional(),
+    highlights: Joi.array().items(Joi.string().allow('').max(500)).optional(),
+    achievements: Joi.array().items(Joi.string().allow('').max(500)).optional(),
 }).unknown(true);
 
 const educationSchema = Joi.object({
@@ -47,7 +47,7 @@ const educationSchema = Joi.object({
     endDate: Joi.string().optional().allow(''),
     gpa: Joi.string().optional().allow('').max(10),
     description: Joi.string().optional().allow('').max(1000),
-    coursework: Joi.array().items(Joi.string().max(255)).optional(),
+    coursework: Joi.array().items(Joi.string().allow('').max(255)).optional(),
 }).unknown(true);
 
 const skillSchema = Joi.object({
@@ -62,6 +62,7 @@ const certificationSchema = Joi.object({
     name: Joi.string().optional().allow('').max(255),
     issuer: Joi.string().optional().allow('').max(255),
     date: Joi.string().optional().allow(''),
+    issueDate: Joi.string().optional().allow(''),
     issuedDate: Joi.string().optional().allow(''),
     expiryDate: Joi.string().optional().allow(''),
     credentialId: Joi.string().optional().allow('').max(255),
@@ -73,7 +74,9 @@ const projectSchema = Joi.object({
     name: Joi.string().optional().allow('').max(255),
     title: Joi.string().optional().allow('').max(255),
     description: Joi.string().optional().allow('').max(2000),
-    technologies: Joi.array().items(Joi.string().max(100)).optional(),
+    technologies: Joi.array().items(Joi.string().allow('').max(100)).optional(),
+    techStack: Joi.array().items(Joi.string().allow('').max(100)).optional(),
+    achievements: Joi.array().items(Joi.string().allow('').max(500)).optional(),
     url: Joi.string().uri().optional().allow(''),
     liveUrl: Joi.string().uri().optional().allow(''),
     github: Joi.string().uri().optional().allow(''),
@@ -120,9 +123,9 @@ const layoutSchema = Joi.object({
     }).optional(),
     fontFamily: Joi.string().max(100).optional(),
     colors: Joi.object({
-        primary: Joi.string().pattern(/^#[0-9A-Fa-f]{6}$/).optional(),
-        secondary: Joi.string().pattern(/^#[0-9A-Fa-f]{6}$/).optional(),
-        text: Joi.string().pattern(/^#[0-9A-Fa-f]{6}$/).optional(),
+        primary: Joi.string().pattern(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/).optional(),
+        secondary: Joi.string().pattern(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/).optional(),
+        text: Joi.string().pattern(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/).optional(),
     }).optional(),
 });
 
