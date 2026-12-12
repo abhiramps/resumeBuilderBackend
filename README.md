@@ -4,7 +4,7 @@ Serverless backend API for the ATS-Friendly Resume Builder application.
 
 ## Tech Stack
 
-- **Runtime**: Node.js 22.x with TypeScript
+- **Runtime**: Node.js 24.x with TypeScript
 - **Framework**: Express.js + Serverless Framework
 - **Database**: Supabase (PostgreSQL)
 - **ORM**: Prisma
@@ -34,7 +34,7 @@ resumeBuilderBackend/
 
 ### Prerequisites
 
-- Node.js 22.x LTS
+- Node.js 24.x LTS
 - npm 10.x or yarn 4.x
 - AWS CLI configured
 - Supabase account

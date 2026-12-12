@@ -184,7 +184,7 @@ LAYER_ARN="$(aws lambda publish-layer-version \
   --layer-name "${LAYER_NAME}" \
   --description "Chromium binary (@sparticuz/chromium) + metric-compatible resume fonts" \
   --content "S3Bucket=${S3_BUCKET},S3Key=${S3_KEY}" \
-  --compatible-runtimes nodejs22.x \
+  --compatible-runtimes nodejs24.x \
   --region "${AWS_REGION}" \
   --profile "${AWS_PROFILE}" \
   --query 'LayerVersionArn' \

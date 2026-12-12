@@ -14,12 +14,12 @@ build:
       - '@sparticuz/chromium'
     external:
       - '@sparticuz/chromium'
-    target: node22
+    target: node24
     platform: node
 
 provider:
   name: aws
-  runtime: nodejs22.x
+  runtime: nodejs24.x
   region: ap-south-1
   stage: ${opt:stage, 'dev'}
   profile: personal
@@ -138,7 +138,7 @@ functions:
     environment:
       FONTCONFIG_PATH: /opt/fonts
     layers:
-      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:5
+      - arn:aws:lambda:ap-south-1:407800164427:layer:chromium-sparticuz:6
     events:
       - httpApi:
           path: /resumes/export
