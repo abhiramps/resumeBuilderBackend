@@ -94,6 +94,11 @@ describe('Admin Phase 2 Handler (Analytics & Templates CMS)', () => {
     evictToken('user-jwt');
   });
 
+  it('allows CORS OPTIONS preflight without Authorization header (204)', async () => {
+    const res = await request(app).options('/admin/analytics/overview');
+    expect(res.status).toBe(204);
+  });
+
   it('rejects non-admin users with 403', async () => {
     const authHeader = mockAdminAuth('user-jwt', 'user');
     const res = await request(app).get('/admin/templates').set('Authorization', authHeader);

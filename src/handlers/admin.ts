@@ -36,6 +36,11 @@ const adminResumeService = new AdminResumeService();
 const settingsService = new SettingsService();
 const planService = new PlanService();
 
+// Allow CORS preflight requests through before auth middleware (HTTP API ANY routes forward OPTIONS)
+router.options('*', (_req, res) => {
+  res.sendStatus(204);
+});
+
 // Protect every /admin/* route with JWT auth + DB role check
 router.use(authenticate, requireAdmin);
 
