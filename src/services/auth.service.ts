@@ -5,7 +5,13 @@ import { config } from '../config';
 import { AuthError, User } from '@supabase/supabase-js';
 import { serializeBigInt } from '../utils/serialization';
 import { evictToken } from '../middleware/auth.middleware';
-import { AppError, BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors';
+import {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  UnauthorizedError,
+} from '../utils/errors';
 
 export function mapSupabaseAuthError(error: AuthError | Error): AppError {
   if (error instanceof AppError) {
@@ -109,7 +115,7 @@ export class AuthService {
     if (error) throw mapSupabaseAuthError(error);
 
     // Upsert last login time in database (handles OAuth-created users cleanly)
-    await prisma.user.upsert({
+    const dbUser = await prisma.user.upsert({
       where: { id: authData.user.id },
       update: { lastLoginAt: new Date() },
       create: {
@@ -120,6 +126,10 @@ export class AuthService {
         lastLoginAt: new Date(),
       },
     });
+
+    if (dbUser && dbUser.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
 
     return {
       user: authData.user,
@@ -260,6 +270,10 @@ export class AuthService {
         lastLoginAt: new Date(),
       },
     });
+
+    if (user && user.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
 
     // Convert BigInt fields to strings for JSON serialization
     return serializeBigInt(user);

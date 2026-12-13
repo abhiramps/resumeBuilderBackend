@@ -29,6 +29,7 @@
     "prisma:studio": "prisma studio",
     "prisma:studio:local": "DOTENV_CONFIG_PATH=.env.local node -r dotenv/config node_modules/.bin/prisma studio",
     "prisma:seed": "ts-node prisma/seed.ts",
+    "admin:promote": "ts-node scripts/promote-admin.ts",
     "sync:users": "ts-node scripts/sync-users.ts",
     "layer:publish": "bash scripts/build-chromium-layer.sh"
   },

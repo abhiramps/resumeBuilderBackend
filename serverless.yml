@@ -125,6 +125,19 @@ functions:
           path: /health
           method: GET
 
+  templates:
+    handler: src/handlers/templates.handler
+    events:
+      - httpApi:
+          path: /templates/{proxy+}
+          method: GET
+      - httpApi:
+          path: /templates
+          method: GET
+      - httpApi:
+          path: /config/public
+          method: GET
+
   exportPdf:
     handler: src/handlers/export.handler
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)

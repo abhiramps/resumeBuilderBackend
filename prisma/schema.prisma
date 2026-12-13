@@ -10,11 +10,18 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  user
+  admin
+  super_admin
+}
+
 model User {
-  id        String  @id @default(uuid())
-  email     String  @unique
-  fullName  String? @map("full_name")
-  avatarUrl String? @map("avatar_url")
+  id        String   @id @default(uuid())
+  email     String   @unique
+  fullName  String?  @map("full_name")
+  avatarUrl String?  @map("avatar_url")
+  role      UserRole @default(user)
 
   // Subscription info
   subscriptionTier      String    @default("free") @map("subscription_tier")
@@ -22,6 +29,7 @@ model User {
   subscriptionExpiresAt DateTime? @map("subscription_expires_at")
   trialEndsAt           DateTime? @map("trial_ends_at")
   stripeCustomerId      String?   @unique @map("stripe_customer_id")
+  providerCustomerIds   Json      @default("{}") @map("provider_customer_ids")
 
   // Usage tracking
   resumeCount      Int    @default(0) @map("resume_count")
@@ -42,7 +50,9 @@ model User {
   resumes       Resume[]
   subscriptions Subscription[]
   payments      Payment[]
+  auditLogs     AdminAuditLog[]
 
+  @@index([role])
   @@map("users")
 }
 
@@ -144,9 +154,11 @@ model Subscription {
   trialStart         DateTime? @map("trial_start")
   trialEnd           DateTime? @map("trial_end")
 
-  // Stripe integration
-  stripeSubscriptionId String? @unique @map("stripe_subscription_id")
-  stripeCustomerId     String? @map("stripe_customer_id")
+  // Payment provider integration (Stripe, Razorpay, manual)
+  provider               String  @default("stripe")
+  providerSubscriptionId String? @unique @map("provider_subscription_id")
+  stripeSubscriptionId   String? @unique @map("stripe_subscription_id")
+  stripeCustomerId       String? @map("stripe_customer_id")
 
   // Metadata
   createdAt DateTime @default(now()) @map("created_at")
@@ -176,7 +188,9 @@ model Payment {
   paymentMethod     String? @map("payment_method")
   paymentProviderId String? @map("payment_provider_id")
 
-  // Stripe integration
+  // Payment provider integration (Stripe, Razorpay, manual)
+  provider              String  @default("stripe")
+  providerPaymentId     String? @unique @map("provider_payment_id")
   stripePaymentIntentId String? @unique @map("stripe_payment_intent_id")
   stripeChargeId        String? @map("stripe_charge_id")
 
@@ -199,4 +213,87 @@ model Payment {
   @@index([status])
   @@index([stripePaymentIntentId])
   @@map("payments")
+}
+
+model ResumeTemplate {
+  id            String   @id @default(uuid())
+  slug          String   @unique
+  name          String
+  description   String
+  category      String   @default("professional")
+  engineType    String   @default("schema") @map("engine_type") // "builtin" | "schema"
+  config        Json
+  defaultLayout Json     @default("{}") @map("default_layout")
+  previewUrl    String?  @map("preview_url")
+  atsScore      Int      @default(95) @map("ats_score")
+  bestFor       String   @default("") @map("best_for")
+  features      String[] @default([])
+  requiredTier  String   @default("free") @map("required_tier")
+  isActive      Boolean  @default(true) @map("is_active")
+  isDefault     Boolean  @default(false) @map("is_default")
+  sortOrder     Int      @default(0) @map("sort_order")
+  version       Int      @default(1)
+  createdBy     String?  @map("created_by")
+  updatedBy     String?  @map("updated_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, sortOrder])
+  @@index([requiredTier])
+  @@map("resume_templates")
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  category    String // "general" | "limits" | "features" | "billing"
+  label       String
+  description String?
+  isPublic    Boolean  @default(false) @map("is_public")
+  updatedBy   String?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([category])
+  @@index([isPublic])
+  @@map("system_settings")
+}
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  name         String
+  description  String?
+  priceMonthly Decimal  @default(0) @map("price_monthly") @db.Decimal(10, 2)
+  priceYearly  Decimal  @default(0) @map("price_yearly") @db.Decimal(10, 2)
+  currency     String   @default("USD")
+  features     Json     @default("[]")
+  limits       Json     @default("{}")
+  providerIds  Json     @default("{}") @map("provider_ids")
+  isActive     Boolean  @default(true) @map("is_active")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, sortOrder])
+  @@map("subscription_plans")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String   @map("admin_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  beforeData Json?    @map("before_data")
+  afterData  Json?    @map("after_data")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("admin_audit_logs")
 }
