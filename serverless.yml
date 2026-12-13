@@ -24,7 +24,7 @@ provider:
   stage: ${opt:stage, 'dev'}
   profile: personal
   memorySize: 1024
-  timeout: 30
+  timeout: 29
   environment:
     NODE_ENV: ${self:provider.stage}
     DATABASE_URL: ${env:DATABASE_URL}
@@ -32,17 +32,12 @@ provider:
     SUPABASE_URL: ${env:SUPABASE_URL}
     SUPABASE_KEY: ${env:SUPABASE_KEY}
     SUPABASE_SERVICE_KEY: ${env:SUPABASE_SERVICE_KEY}
-    STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY}
-    STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET}
-    JWT_SECRET: ${env:JWT_SECRET}
     FRONTEND_URL: ${env:FRONTEND_URL}
     LOG_LEVEL: ${env:LOG_LEVEL}
     PORT: ${env:PORT}
-    # PDF_SERVICE_URL: ${env:PDF_SERVICE_URL}
   httpApi:
     cors:
       allowedOrigins:
-        - https://resume-builder-seven-mu.vercel.app
         - https://resumebuildr.org
         - https://www.resumebuildr.org
         - https://dev.resumebuildr.org
@@ -133,7 +128,7 @@ functions:
   exportPdf:
     handler: src/handlers/export.handler
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)
-    timeout: 30 # Generating PDF might take a few seconds
+    timeout: 29 # Just under API Gateway's 30s HTTP API limit
     ephemeralStorageSize: 2048 # Increase tmp storage for Chromium extraction
     environment:
       FONTCONFIG_PATH: /opt/fonts
@@ -152,7 +147,7 @@ functions:
     events:
       - schedule:
           rate: rate(12 hours)
-          method: eventBridge
+          method: eventBus
           enabled: ${self:custom.keepAliveEnabled.${self:provider.stage}, false}
           description: Keep Supabase free-tier Postgres database active
 

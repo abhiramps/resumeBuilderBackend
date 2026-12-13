@@ -5,263 +5,263 @@ import { config } from '../config';
 import { AuthError, User } from '@supabase/supabase-js';
 import { serializeBigInt } from '../utils/serialization';
 import { evictToken } from '../middleware/auth.middleware';
-import {
-    AppError,
-    BadRequestError,
-    ConflictError,
-    UnauthorizedError,
-} from '../utils/errors';
+import { AppError, BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors';
 
 export function mapSupabaseAuthError(error: AuthError | Error): AppError {
-    if (error instanceof AppError) {
-        return error;
-    }
+  if (error instanceof AppError) {
+    return error;
+  }
 
-    const status = (error as AuthError).status;
-    const msg = error.message || 'Authentication failed';
-    const lower = msg.toLowerCase();
+  const status = (error as AuthError).status;
+  const msg = error.message || 'Authentication failed';
+  const lower = msg.toLowerCase();
 
-    if (
-        lower.includes('invalid login credentials') ||
-        lower.includes('invalid refresh token') ||
-        lower.includes('refresh token not found') ||
-        lower.includes('jwt expired') ||
-        lower.includes('invalid jwt')
-    ) {
-        return new UnauthorizedError(msg, 'AUTH_INVALID_CREDENTIALS');
-    }
+  if (
+    lower.includes('invalid login credentials') ||
+    lower.includes('invalid refresh token') ||
+    lower.includes('refresh token not found') ||
+    lower.includes('jwt expired') ||
+    lower.includes('invalid jwt')
+  ) {
+    return new UnauthorizedError(msg, 'AUTH_INVALID_CREDENTIALS');
+  }
 
-    if (lower.includes('already registered') || lower.includes('already exists')) {
-        return new ConflictError(msg, 'AUTH_USER_EXISTS');
-    }
+  if (lower.includes('already registered') || lower.includes('already exists')) {
+    return new ConflictError(msg, 'AUTH_USER_EXISTS');
+  }
 
-    if (lower.includes('email not confirmed')) {
-        return new UnauthorizedError(msg, 'EMAIL_NOT_CONFIRMED');
-    }
+  if (lower.includes('email not confirmed')) {
+    return new UnauthorizedError(msg, 'EMAIL_NOT_CONFIRMED');
+  }
 
-    if (status === 429 || lower.includes('rate limit')) {
-        return new AppError(429, 'Too many requests. Please try again later.', 'RATE_LIMITED');
-    }
+  if (status === 429 || lower.includes('rate limit')) {
+    return new AppError(429, 'Too many requests. Please try again later.', 'RATE_LIMITED');
+  }
 
-    if (status && status >= 400 && status < 500) {
-        if (status === 401) return new UnauthorizedError(msg, 'UNAUTHORIZED');
-        if (status === 409) return new ConflictError(msg, 'CONFLICT');
-        return new BadRequestError(msg, 'AUTH_ERROR');
-    }
+  if (status && status >= 400 && status < 500) {
+    if (status === 401) return new UnauthorizedError(msg, 'UNAUTHORIZED');
+    if (status === 409) return new ConflictError(msg, 'CONFLICT');
+    return new BadRequestError(msg, 'AUTH_ERROR');
+  }
 
-    return new AppError(500, 'Authentication service error', 'AUTH_SERVICE_ERROR');
+  return new AppError(500, 'Authentication service error', 'AUTH_SERVICE_ERROR');
 }
 
 export class AuthService {
-    async signUp(data: SignUpData): Promise<AuthResponse> {
-        const { email, password, fullName } = data;
-        const client = createStatelessSupabaseClient();
+  async signUp(data: SignUpData): Promise<AuthResponse> {
+    const { email, password, fullName } = data;
+    const client = createStatelessSupabaseClient();
 
-        // Ensure frontend URL doesn't have trailing slash
-        const frontendUrl = config.frontend.url.replace(/\/$/, '');
-        const redirectUrl = `${frontendUrl}/auth/confirm`;
+    // Ensure frontend URL doesn't have trailing slash
+    const frontendUrl = config.frontend.url.replace(/\/$/, '');
+    const redirectUrl = `${frontendUrl}/auth/confirm`;
 
-        // Sign up with Supabase Auth
-        const { data: authData, error } = await client.auth.signUp({
-            email,
-            password,
-            options: {
-                data: {
-                    full_name: fullName,
-                },
-                emailRedirectTo: redirectUrl,
-            },
-        });
+    // Sign up with Supabase Auth
+    const { data: authData, error } = await client.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+        },
+        emailRedirectTo: redirectUrl,
+      },
+    });
 
-        if (error) throw mapSupabaseAuthError(error);
+    if (error) throw mapSupabaseAuthError(error);
 
-        // Create or update user profile in database using Prisma
-        if (authData.user) {
-            await prisma.user.upsert({
-                where: { id: authData.user.id },
-                update: {
-                    fullName: fullName,
-                },
-                create: {
-                    id: authData.user.id,
-                    email: authData.user.email!,
-                    fullName: fullName,
-                },
-            });
-        }
-
-        // Check if email verification is required
-        // Session will be null if email verification is required
-        const requiresEmailVerification = !authData.session && !!authData.user && !authData.user.email_confirmed_at;
-
-        return {
-            user: authData.user,
-            session: authData.session,
-            requiresEmailVerification,
-        };
+    // Create or update user profile in database using Prisma
+    if (authData.user) {
+      await prisma.user.upsert({
+        where: { id: authData.user.id },
+        update: {
+          fullName: fullName,
+        },
+        create: {
+          id: authData.user.id,
+          email: authData.user.email!,
+          fullName: fullName,
+        },
+      });
     }
 
-    async signIn(data: SignInData): Promise<AuthResponse> {
-        const { email, password } = data;
-        const client = createStatelessSupabaseClient();
+    // Check if email verification is required
+    // Session will be null if email verification is required
+    const requiresEmailVerification =
+      !authData.session && !!authData.user && !authData.user.email_confirmed_at;
 
-        const { data: authData, error } = await client.auth.signInWithPassword({
-            email,
-            password,
-        });
+    return {
+      user: authData.user,
+      session: authData.session,
+      requiresEmailVerification,
+    };
+  }
 
-        if (error) throw mapSupabaseAuthError(error);
+  async signIn(data: SignInData): Promise<AuthResponse> {
+    const { email, password } = data;
+    const client = createStatelessSupabaseClient();
 
-        // Upsert last login time in database (handles OAuth-created users cleanly)
-        await prisma.user.upsert({
-            where: { id: authData.user.id },
-            update: { lastLoginAt: new Date() },
-            create: {
-                id: authData.user.id,
-                email: authData.user.email!,
-                fullName: authData.user.user_metadata?.full_name || authData.user.email!,
-                avatarUrl: authData.user.user_metadata?.avatar_url,
-                lastLoginAt: new Date(),
-            },
-        });
+    const { data: authData, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    });
 
-        return {
-            user: authData.user,
-            session: authData.session,
-        };
+    if (error) throw mapSupabaseAuthError(error);
+
+    // Upsert last login time in database (handles OAuth-created users cleanly)
+    await prisma.user.upsert({
+      where: { id: authData.user.id },
+      update: { lastLoginAt: new Date() },
+      create: {
+        id: authData.user.id,
+        email: authData.user.email!,
+        fullName: authData.user.user_metadata?.full_name || authData.user.email!,
+        avatarUrl: authData.user.user_metadata?.avatar_url,
+        lastLoginAt: new Date(),
+      },
+    });
+
+    return {
+      user: authData.user,
+      session: authData.session,
+    };
+  }
+
+  async signOut(accessToken: string): Promise<void> {
+    // Evict from local Lambda verification cache immediately
+    evictToken(accessToken);
+
+    // Revoke the caller's specific session in Supabase Auth without mutating
+    // any shared client state
+    const { error } = await supabaseAdmin.auth.admin.signOut(accessToken, 'local');
+    if (error) throw mapSupabaseAuthError(error);
+  }
+
+  async resetPassword(email: string): Promise<void> {
+    const client = createStatelessSupabaseClient();
+    const frontendUrl = config.frontend.url.replace(/\/$/, '');
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: `${frontendUrl}/reset-password`,
+    });
+
+    if (error) throw mapSupabaseAuthError(error);
+  }
+
+  async verifyEmail(token: string): Promise<void> {
+    const client = createStatelessSupabaseClient();
+    const { error } = await client.auth.verifyOtp({
+      token_hash: token,
+      type: 'email',
+    });
+
+    if (error) throw mapSupabaseAuthError(error);
+  }
+
+  async resendVerificationEmail(email: string): Promise<void> {
+    const client = createStatelessSupabaseClient();
+    const frontendUrl = config.frontend.url.replace(/\/$/, '');
+    const { error } = await client.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: `${frontendUrl}/auth/confirm`,
+      },
+    });
+
+    if (error) throw mapSupabaseAuthError(error);
+  }
+
+  async signInWithOAuth(provider: 'google' | 'github'): Promise<{ url: string }> {
+    const client = createStatelessSupabaseClient();
+    const frontendUrl = config.frontend.url.replace(/\/$/, '');
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${frontendUrl}/auth/callback`,
+      },
+    });
+
+    if (error) throw mapSupabaseAuthError(error);
+
+    return { url: data.url };
+  }
+
+  async handleOAuthCallback(code: string): Promise<AuthResponse> {
+    const client = createStatelessSupabaseClient();
+    const { data, error } = await client.auth.exchangeCodeForSession(code);
+
+    if (error) throw mapSupabaseAuthError(error);
+
+    // Create or update user profile using Prisma
+    // OAuth users might not have gone through our signup flow, so we use upsert
+    if (data.user) {
+      await prisma.user.upsert({
+        where: { id: data.user.id },
+        update: {
+          lastLoginAt: new Date(),
+          avatarUrl: data.user.user_metadata.avatar_url,
+        },
+        create: {
+          id: data.user.id,
+          email: data.user.email!,
+          fullName: data.user.user_metadata.full_name || data.user.email!,
+          avatarUrl: data.user.user_metadata.avatar_url,
+          lastLoginAt: new Date(),
+        },
+      });
     }
 
-    async signOut(accessToken: string): Promise<void> {
-        // Evict from local Lambda verification cache immediately
-        evictToken(accessToken);
+    return {
+      user: data.user,
+      session: data.session,
+    };
+  }
 
-        // Revoke the caller's specific session in Supabase Auth without mutating
-        // any shared client state
-        const { error } = await supabaseAdmin.auth.admin.signOut(accessToken, 'local');
-        if (error) throw mapSupabaseAuthError(error);
-    }
+  async refreshSession(refreshToken: string): Promise<AuthResponse> {
+    const client = createStatelessSupabaseClient();
+    const { data, error } = await client.auth.refreshSession({
+      refresh_token: refreshToken,
+    });
 
-    async resetPassword(email: string): Promise<void> {
-        const client = createStatelessSupabaseClient();
-        const frontendUrl = config.frontend.url.replace(/\/$/, '');
-        const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo: `${frontendUrl}/reset-password`,
-        });
+    if (error) throw mapSupabaseAuthError(error);
 
-        if (error) throw mapSupabaseAuthError(error);
-    }
+    return {
+      user: data.user,
+      session: data.session,
+    };
+  }
 
-    async verifyEmail(token: string): Promise<void> {
-        const client = createStatelessSupabaseClient();
-        const { error } = await client.auth.verifyOtp({
-            token_hash: token,
-            type: 'email',
-        });
+  async getSessions(_userId: string): Promise<never[]> {
+    // Note: Session listing is not directly available in Supabase Auth API
+    return [];
+  }
 
-        if (error) throw mapSupabaseAuthError(error);
-    }
+  async revokeSession(_sessionId: string): Promise<void> {
+    throw new AppError(
+      501,
+      'Individual session revocation is not supported; use sign out instead.',
+      'NOT_IMPLEMENTED'
+    );
+  }
 
-    async resendVerificationEmail(email: string): Promise<void> {
-        const client = createStatelessSupabaseClient();
-        const frontendUrl = config.frontend.url.replace(/\/$/, '');
-        const { error } = await client.auth.resend({
-            type: 'signup',
-            email,
-            options: {
-                emailRedirectTo: `${frontendUrl}/auth/confirm`,
-            },
-        });
+  async ensureUserExists(authUser: User) {
+    // Upsert user in database using data from Supabase Auth
+    const user = await prisma.user.upsert({
+      where: { id: authUser.id },
+      update: {
+        lastLoginAt: new Date(),
+        avatarUrl: authUser.user_metadata?.avatar_url,
+      },
+      create: {
+        id: authUser.id,
+        email: authUser.email!,
+        fullName: authUser.user_metadata?.full_name || authUser.email!,
+        avatarUrl: authUser.user_metadata?.avatar_url,
+        lastLoginAt: new Date(),
+      },
+    });
 
-        if (error) throw mapSupabaseAuthError(error);
-    }
-
-    async signInWithOAuth(provider: 'google' | 'github'): Promise<{ url: string }> {
-        const client = createStatelessSupabaseClient();
-        const frontendUrl = config.frontend.url.replace(/\/$/, '');
-        const { data, error } = await client.auth.signInWithOAuth({
-            provider,
-            options: {
-                redirectTo: `${frontendUrl}/auth/callback`,
-            },
-        });
-
-        if (error) throw mapSupabaseAuthError(error);
-
-        return { url: data.url };
-    }
-
-    async handleOAuthCallback(code: string): Promise<AuthResponse> {
-        const client = createStatelessSupabaseClient();
-        const { data, error } = await client.auth.exchangeCodeForSession(code);
-
-        if (error) throw mapSupabaseAuthError(error);
-
-        // Create or update user profile using Prisma
-        // OAuth users might not have gone through our signup flow, so we use upsert
-        if (data.user) {
-            await prisma.user.upsert({
-                where: { id: data.user.id },
-                update: {
-                    lastLoginAt: new Date(),
-                    avatarUrl: data.user.user_metadata.avatar_url,
-                },
-                create: {
-                    id: data.user.id,
-                    email: data.user.email!,
-                    fullName: data.user.user_metadata.full_name || data.user.email!,
-                    avatarUrl: data.user.user_metadata.avatar_url,
-                    lastLoginAt: new Date(),
-                },
-            });
-        }
-
-        return {
-            user: data.user,
-            session: data.session,
-        };
-    }
-
-    async refreshSession(refreshToken: string): Promise<AuthResponse> {
-        const client = createStatelessSupabaseClient();
-        const { data, error } = await client.auth.refreshSession({
-            refresh_token: refreshToken,
-        });
-
-        if (error) throw mapSupabaseAuthError(error);
-
-        return {
-            user: data.user,
-            session: data.session,
-        };
-    }
-
-    async getSessions(_userId: string): Promise<any[]> {
-        // Note: Session listing is not directly available in Supabase Auth API
-        return [];
-    }
-
-    async revokeSession(_sessionId: string): Promise<void> {
-        throw new AppError(501, 'Individual session revocation is not supported; use sign out instead.', 'NOT_IMPLEMENTED');
-    }
-
-    async ensureUserExists(authUser: User): Promise<any> {
-        // Upsert user in database using data from Supabase Auth
-        const user = await prisma.user.upsert({
-            where: { id: authUser.id },
-            update: {
-                lastLoginAt: new Date(),
-                avatarUrl: authUser.user_metadata?.avatar_url,
-            },
-            create: {
-                id: authUser.id,
-                email: authUser.email!,
-                fullName: authUser.user_metadata?.full_name || authUser.email!,
-                avatarUrl: authUser.user_metadata?.avatar_url,
-                lastLoginAt: new Date(),
-            },
-        });
-
-        // Convert BigInt fields to strings for JSON serialization
-        return serializeBigInt(user);
-    }
+    // Convert BigInt fields to strings for JSON serialization
+    return serializeBigInt(user);
+  }
 }

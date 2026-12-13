@@ -1,246 +1,218 @@
 import { prisma } from '../utils/prisma';
-import { ResumeVersion, CreateVersionData, CompareVersionsResult, VersionDiff } from '../types/version.types';
+import {
+  ResumeVersion,
+  CreateVersionData,
+  CompareVersionsResult,
+  VersionDiff,
+} from '../types/version.types';
 import { NotFoundError, ForbiddenError } from '../utils/errors';
 import { Prisma } from '@prisma/client';
 
 export class VersionService {
-    async createVersion(
-        resumeId: string,
-        userId: string,
-        data: CreateVersionData = {}
-    ): Promise<ResumeVersion> {
-        // Get current resume
-        const resume = await prisma.resume.findFirst({
-            where: {
-                id: resumeId,
-                userId,
-                deletedAt: null,
-            },
-        });
+  private async verifyResumeOwnership(resumeId: string, userId: string) {
+    const resume = await prisma.resume.findFirst({
+      where: {
+        id: resumeId,
+        userId,
+        deletedAt: null,
+      },
+    });
 
-        if (!resume) {
-            throw new NotFoundError('Resume not found');
-        }
-
-        // Get next version number
-        const count = await prisma.resumeVersion.count({
-            where: { resumeId },
-        });
-
-        const versionNumber = count + 1;
-
-        // Create version
-        const version = await prisma.resumeVersion.create({
-            data: {
-                resumeId,
-                userId,
-                versionNumber,
-                versionName: data.versionName || `Version ${versionNumber}`,
-                content: resume.content as Prisma.InputJsonValue,
-                templateId: resume.templateId,
-                changesSummary: data.changesSummary || null,
-                createdBy: userId,
-            },
-        });
-
-        return version as ResumeVersion;
+    if (!resume) {
+      throw new NotFoundError('Resume not found');
     }
 
-    async listVersions(resumeId: string, userId: string): Promise<ResumeVersion[]> {
-        // Verify resume ownership
-        const resume = await prisma.resume.findFirst({
-            where: {
-                id: resumeId,
-                userId,
-                deletedAt: null,
-            },
-        });
+    return resume;
+  }
 
-        if (!resume) {
-            throw new NotFoundError('Resume not found');
-        }
+  async createVersion(
+    resumeId: string,
+    userId: string,
+    data: CreateVersionData = {}
+  ): Promise<ResumeVersion> {
+    const resume = await this.verifyResumeOwnership(resumeId, userId);
 
-        const versions = await prisma.resumeVersion.findMany({
-            where: {
-                resumeId,
-                userId,
-            },
-            orderBy: { versionNumber: 'desc' },
-        });
+    // Use max(versionNumber) + 1 instead of count + 1 to avoid unique constraint
+    // collisions when earlier versions have been deleted.
+    const aggregate = await prisma.resumeVersion.aggregate({
+      where: { resumeId },
+      _max: { versionNumber: true },
+    });
 
-        return versions as ResumeVersion[];
+    const versionNumber = (aggregate._max.versionNumber ?? 0) + 1;
+
+    const version = await prisma.resumeVersion.create({
+      data: {
+        resumeId,
+        userId,
+        versionNumber,
+        versionName: data.versionName || `Version ${versionNumber}`,
+        content: resume.content as Prisma.InputJsonValue,
+        templateId: resume.templateId,
+        changesSummary: data.changesSummary || null,
+        createdBy: userId,
+      },
+    });
+
+    return version as unknown as ResumeVersion;
+  }
+
+  async listVersions(resumeId: string, userId: string): Promise<ResumeVersion[]> {
+    await this.verifyResumeOwnership(resumeId, userId);
+
+    const versions = await prisma.resumeVersion.findMany({
+      where: {
+        resumeId,
+        userId,
+      },
+      orderBy: { versionNumber: 'desc' },
+    });
+
+    return versions as unknown as ResumeVersion[];
+  }
+
+  async getVersionById(
+    resumeId: string,
+    versionId: string,
+    userId: string
+  ): Promise<ResumeVersion> {
+    const version = await prisma.resumeVersion.findFirst({
+      where: {
+        id: versionId,
+        resumeId,
+        userId,
+      },
+    });
+
+    if (!version) {
+      throw new NotFoundError('Version not found');
     }
 
-    async getVersionById(
-        resumeId: string,
-        versionId: string,
-        userId: string
-    ): Promise<ResumeVersion> {
-        const version = await prisma.resumeVersion.findFirst({
-            where: {
-                id: versionId,
-                resumeId,
-                userId,
-            },
-        });
+    return version as unknown as ResumeVersion;
+  }
 
-        if (!version) {
-            throw new NotFoundError('Version not found');
-        }
+  async restoreVersion(resumeId: string, versionId: string, userId: string): Promise<void> {
+    const version = await this.getVersionById(resumeId, versionId, userId);
 
-        return version as ResumeVersion;
+    // Create a new version snapshot before restoring
+    await this.createVersion(resumeId, userId, {
+      versionName: 'Auto-save before restore',
+      changesSummary: `Restoring to version ${version.versionNumber}`,
+    });
+
+    await prisma.resume.update({
+      where: { id: resumeId },
+      data: {
+        content: version.content as Prisma.InputJsonValue,
+        templateId: version.templateId,
+      },
+    });
+  }
+
+  async compareVersions(
+    resumeId: string,
+    versionId1: string,
+    versionId2: string,
+    userId: string
+  ): Promise<CompareVersionsResult> {
+    const [version1, version2] = await Promise.all([
+      this.getVersionById(resumeId, versionId1, userId),
+      this.getVersionById(resumeId, versionId2, userId),
+    ]);
+
+    const [oldVersion, newVersion] =
+      version1.versionNumber < version2.versionNumber ? [version1, version2] : [version2, version1];
+
+    const diff = this.calculateDiff(
+      (oldVersion.content || {}) as Record<string, unknown>,
+      (newVersion.content || {}) as Record<string, unknown>
+    );
+
+    return {
+      oldVersion,
+      newVersion,
+      diff,
+    };
+  }
+
+  async deleteVersion(resumeId: string, versionId: string, userId: string): Promise<void> {
+    await this.getVersionById(resumeId, versionId, userId);
+
+    const count = await prisma.resumeVersion.count({
+      where: { resumeId },
+    });
+
+    if (count <= 1) {
+      throw new ForbiddenError('Cannot delete the only version');
     }
 
-    async restoreVersion(
-        resumeId: string,
-        versionId: string,
-        userId: string
-    ): Promise<void> {
-        // Get version
-        const version = await this.getVersionById(resumeId, versionId, userId);
+    await prisma.resumeVersion.delete({
+      where: { id: versionId },
+    });
+  }
 
-        // Create a new version snapshot before restoring
-        await this.createVersion(resumeId, userId, {
-            versionName: 'Auto-save before restore',
-            changesSummary: `Restoring to version ${version.versionNumber}`,
-        });
+  async deleteOldVersions(
+    resumeId: string,
+    userId: string,
+    keepCount: number = 10
+  ): Promise<number> {
+    await this.verifyResumeOwnership(resumeId, userId);
 
-        // Update resume with version content
-        await prisma.resume.update({
-            where: { id: resumeId },
-            data: {
-                content: version.content as Prisma.InputJsonValue,
-                templateId: version.templateId,
-            },
-        });
+    const versionsToDelete = await prisma.resumeVersion.findMany({
+      where: { resumeId },
+      orderBy: { versionNumber: 'desc' },
+      skip: keepCount,
+      select: { id: true },
+    });
+
+    if (versionsToDelete.length === 0) {
+      return 0;
     }
 
-    async compareVersions(
-        resumeId: string,
-        versionId1: string,
-        versionId2: string,
-        userId: string
-    ): Promise<CompareVersionsResult> {
-        const [version1, version2] = await Promise.all([
-            this.getVersionById(resumeId, versionId1, userId),
-            this.getVersionById(resumeId, versionId2, userId),
-        ]);
+    const result = await prisma.resumeVersion.deleteMany({
+      where: {
+        id: {
+          in: versionsToDelete.map((v) => v.id),
+        },
+      },
+    });
 
-        // Determine which is older
-        const [oldVersion, newVersion] =
-            version1.versionNumber < version2.versionNumber
-                ? [version1, version2]
-                : [version2, version1];
+    return result.count;
+  }
 
-        // Calculate diff
-        const diff = this.calculateDiff(oldVersion.content, newVersion.content);
+  private calculateDiff(
+    oldContent: Record<string, unknown>,
+    newContent: Record<string, unknown>
+  ): VersionDiff {
+    const diff: VersionDiff = {
+      added: [],
+      removed: [],
+      modified: [],
+    };
 
-        return {
-            oldVersion,
-            newVersion,
-            diff,
-        };
+    const oldKeys = new Set(Object.keys(oldContent));
+    const newKeys = new Set(Object.keys(newContent));
+
+    for (const key of newKeys) {
+      if (!oldKeys.has(key)) {
+        diff.added!.push(key);
+      }
     }
 
-    async deleteVersion(
-        resumeId: string,
-        versionId: string,
-        userId: string
-    ): Promise<void> {
-        // Verify version exists and user owns it
-        await this.getVersionById(resumeId, versionId, userId);
-
-        // Don't allow deleting if it's the only version
-        const count = await prisma.resumeVersion.count({
-            where: { resumeId },
-        });
-
-        if (count <= 1) {
-            throw new ForbiddenError('Cannot delete the only version');
-        }
-
-        await prisma.resumeVersion.delete({
-            where: { id: versionId },
-        });
+    for (const key of oldKeys) {
+      if (!newKeys.has(key)) {
+        diff.removed!.push(key);
+      }
     }
 
-    async deleteOldVersions(
-        resumeId: string,
-        userId: string,
-        keepCount: number = 10
-    ): Promise<number> {
-        // Verify resume ownership
-        const resume = await prisma.resume.findFirst({
-            where: {
-                id: resumeId,
-                userId,
-                deletedAt: null,
-            },
-        });
-
-        if (!resume) {
-            throw new NotFoundError('Resume not found');
+    for (const key of oldKeys) {
+      if (newKeys.has(key)) {
+        if (JSON.stringify(oldContent[key]) !== JSON.stringify(newContent[key])) {
+          diff.modified!.push(key);
         }
-
-        // Get versions to delete (keep the most recent ones)
-        const versionsToDelete = await prisma.resumeVersion.findMany({
-            where: { resumeId },
-            orderBy: { versionNumber: 'desc' },
-            skip: keepCount,
-            select: { id: true },
-        });
-
-        if (versionsToDelete.length === 0) {
-            return 0;
-        }
-
-        const result = await prisma.resumeVersion.deleteMany({
-            where: {
-                id: {
-                    in: versionsToDelete.map((v) => v.id),
-                },
-            },
-        });
-
-        return result.count;
+      }
     }
 
-    private calculateDiff(oldContent: any, newContent: any): VersionDiff {
-        const diff: VersionDiff = {
-            added: [],
-            removed: [],
-            modified: [],
-        };
-
-        // Get all keys from both objects
-        const oldKeys = new Set(Object.keys(oldContent || {}));
-        const newKeys = new Set(Object.keys(newContent || {}));
-
-        // Find added keys
-        for (const key of newKeys) {
-            if (!oldKeys.has(key)) {
-                diff.added!.push(key);
-            }
-        }
-
-        // Find removed keys
-        for (const key of oldKeys) {
-            if (!newKeys.has(key)) {
-                diff.removed!.push(key);
-            }
-        }
-
-        // Find modified keys
-        for (const key of oldKeys) {
-            if (newKeys.has(key)) {
-                const oldValue = JSON.stringify(oldContent[key]);
-                const newValue = JSON.stringify(newContent[key]);
-                if (oldValue !== newValue) {
-                    diff.modified!.push(key);
-                }
-            }
-        }
-
-        return diff;
-    }
+    return diff;
+  }
 }
