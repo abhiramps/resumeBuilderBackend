@@ -5,6 +5,6 @@ import { config } from './src/config';
 export default {
   schema: 'prisma/schema.prisma',
   datasource: {
-    url: config.database.url,
+    url: process.env.DIRECT_URL || config.database.url,
   },
 };
