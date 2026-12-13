@@ -55,6 +55,19 @@ export function mapSupabaseAuthError(error: AuthError | Error): AppError {
 
 export class AuthService {
   async signUp(data: SignUpData): Promise<AuthResponse> {
+    // Respect CMS allow_signups setting (fail-open if setting row not seeded)
+    try {
+      const signupSetting = await prisma.systemSetting.findUnique({
+        where: { key: 'allow_signups' },
+        select: { value: true },
+      });
+      if (signupSetting && signupSetting.value === false) {
+        throw new ForbiddenError('New user registrations are currently paused', 'SIGNUPS_DISABLED');
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+    }
+
     const { email, password, fullName } = data;
     const client = createStatelessSupabaseClient();
 
