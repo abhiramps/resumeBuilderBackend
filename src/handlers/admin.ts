@@ -9,11 +9,20 @@ import {
   toggleTemplateStatusSchema,
   updateTemplateSchema,
 } from '../validators/template.validators';
-import { adminUpdateResumeSchema, adminUpdateUserSchema } from '../validators/admin.validators';
+import {
+  adminUpdateResumeSchema,
+  adminUpdateUserSchema,
+  bulkUpdateSettingsSchema,
+  createPlanSchema,
+  updatePlanSchema,
+  updateSettingSchema,
+} from '../validators/admin.validators';
 import { TemplateService } from '../services/template.service';
 import { AnalyticsRange, AnalyticsService } from '../services/analytics.service';
 import { AdminUserService } from '../services/admin-user.service';
 import { AdminResumeService } from '../services/admin-resume.service';
+import { SettingsService } from '../services/settings.service';
+import { PlanService } from '../services/plan.service';
 import { auditService } from '../services/audit.service';
 import { createApp, mountRouter } from '../utils/create-app';
 
@@ -24,6 +33,8 @@ const templateService = new TemplateService();
 const analyticsService = new AnalyticsService();
 const adminUserService = new AdminUserService();
 const adminResumeService = new AdminResumeService();
+const settingsService = new SettingsService();
+const planService = new PlanService();
 
 // Protect every /admin/* route with JWT auth + DB role check
 router.use(authenticate, requireAdmin);
@@ -470,6 +481,127 @@ router.get('/audit-logs', async (req, res, next) => {
       adminId,
     });
     res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ==================== SETTINGS & CONFIGURATION ====================
+
+router.get('/settings', async (_req, res, next) => {
+  try {
+    const settings = await settingsService.listAllSettings();
+    res.json({ settings });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Registered before /settings/:key so /bulk is not shadowed
+router.put(
+  '/settings/bulk',
+  validateRequest(bulkUpdateSettingsSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const { before, after } = await settingsService.bulkUpdateSettings(
+        req.body.settings,
+        adminId
+      );
+
+      await auditService.record({
+        adminId,
+        action: 'setting.bulk_update',
+        entityType: 'setting',
+        entityId: null,
+        beforeData: before,
+        afterData: after,
+        req,
+      });
+
+      res.json({ settings: after });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/settings/:key',
+  validateRequest(updateSettingSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const { before, after } = await settingsService.updateSetting(
+        req.params.key,
+        req.body.value,
+        adminId
+      );
+
+      await auditService.record({
+        adminId,
+        action: 'setting.update',
+        entityType: 'setting',
+        entityId: req.params.key,
+        beforeData: { value: before.value },
+        afterData: { value: after.value },
+        req,
+      });
+
+      res.json({ setting: after });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==================== SUBSCRIPTION PLANS (BILLING PREP) ====================
+
+router.get('/plans', async (_req, res, next) => {
+  try {
+    const plans = await planService.listAllPlans();
+    res.json({ plans });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/plans', validateRequest(createPlanSchema), async (req: AuthRequest, res, next) => {
+  try {
+    const adminId = req.user!.id;
+    const plan = await planService.createPlan(req.body);
+
+    await auditService.record({
+      adminId,
+      action: 'plan.create',
+      entityType: 'plan',
+      entityId: plan.id,
+      afterData: plan,
+      req,
+    });
+
+    res.status(201).json({ plan });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/plans/:id', validateRequest(updatePlanSchema), async (req: AuthRequest, res, next) => {
+  try {
+    const adminId = req.user!.id;
+    const { before, after } = await planService.updatePlan(req.params.id, req.body);
+
+    await auditService.record({
+      adminId,
+      action: 'plan.update',
+      entityType: 'plan',
+      entityId: req.params.id,
+      beforeData: before,
+      afterData: after,
+      req,
+    });
+
+    res.json({ plan: after });
   } catch (error) {
     next(error);
   }
