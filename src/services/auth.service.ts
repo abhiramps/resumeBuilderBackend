@@ -5,7 +5,13 @@ import { config } from '../config';
 import { AuthError, User } from '@supabase/supabase-js';
 import { serializeBigInt } from '../utils/serialization';
 import { evictToken } from '../middleware/auth.middleware';
-import { AppError, BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors';
+import {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  UnauthorizedError,
+} from '../utils/errors';
 
 export function mapSupabaseAuthError(error: AuthError | Error): AppError {
   if (error instanceof AppError) {
@@ -49,6 +55,19 @@ export function mapSupabaseAuthError(error: AuthError | Error): AppError {
 
 export class AuthService {
   async signUp(data: SignUpData): Promise<AuthResponse> {
+    // Respect CMS allow_signups setting (fail-open if setting row not seeded)
+    try {
+      const signupSetting = await prisma.systemSetting.findUnique({
+        where: { key: 'allow_signups' },
+        select: { value: true },
+      });
+      if (signupSetting && signupSetting.value === false) {
+        throw new ForbiddenError('New user registrations are currently paused', 'SIGNUPS_DISABLED');
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+    }
+
     const { email, password, fullName } = data;
     const client = createStatelessSupabaseClient();
 
@@ -109,7 +128,7 @@ export class AuthService {
     if (error) throw mapSupabaseAuthError(error);
 
     // Upsert last login time in database (handles OAuth-created users cleanly)
-    await prisma.user.upsert({
+    const dbUser = await prisma.user.upsert({
       where: { id: authData.user.id },
       update: { lastLoginAt: new Date() },
       create: {
@@ -121,8 +140,17 @@ export class AuthService {
       },
     });
 
+    if (dbUser && dbUser.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
+
     return {
-      user: authData.user,
+      user: {
+        ...authData.user,
+        role: dbUser.role,
+        fullName: dbUser.fullName ?? undefined,
+        avatarUrl: dbUser.avatarUrl ?? undefined,
+      },
       session: authData.session,
     };
   }
@@ -194,8 +222,9 @@ export class AuthService {
 
     // Create or update user profile using Prisma
     // OAuth users might not have gone through our signup flow, so we use upsert
+    let dbUser: { role: string; fullName: string | null; avatarUrl: string | null } | null = null;
     if (data.user) {
-      await prisma.user.upsert({
+      dbUser = await prisma.user.upsert({
         where: { id: data.user.id },
         update: {
           lastLoginAt: new Date(),
@@ -212,7 +241,15 @@ export class AuthService {
     }
 
     return {
-      user: data.user,
+      user:
+        data.user && dbUser
+          ? {
+              ...data.user,
+              role: dbUser.role,
+              fullName: dbUser.fullName ?? undefined,
+              avatarUrl: dbUser.avatarUrl ?? undefined,
+            }
+          : data.user,
       session: data.session,
     };
   }
@@ -260,6 +297,10 @@ export class AuthService {
         lastLoginAt: new Date(),
       },
     });
+
+    if (user && user.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
 
     // Convert BigInt fields to strings for JSON serialization
     return serializeBigInt(user);

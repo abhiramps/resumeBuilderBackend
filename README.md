@@ -57,11 +57,14 @@ resumeBuilderBackend/
 
 3. Update `.env` with your `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SERVICE_KEY`, and `FRONTEND_URL`.
 
-4. Generate Prisma Client and push/migrate schema:
+4. Generate Prisma Client, apply migrations, seed defaults, and promote an admin:
    ```bash
    npm run prisma:generate
-   npm run prisma:push
+   npx prisma migrate deploy
+   npm run prisma:seed
+   npm run admin:promote -- your-email@example.com super_admin
    ```
+   > `prisma.config.ts` uses `DIRECT_URL` (`:5432`) for Prisma CLI commands to avoid Supabase PgBouncer (`:6543`) advisory-lock hangs.
 
 ## Common Commands
 
@@ -78,10 +81,14 @@ npm run lint             # Run ESLint across src/ and tests/
 npm run format           # Format src/ and tests/ with Prettier
 npm run format:check     # Check Prettier formatting
 
-# Database
+# Database & Admin
 npm run prisma:generate  # Generate Prisma Client
-npm run prisma:migrate   # Run Prisma migrations
+npx prisma migrate deploy # Apply committed migrations (uses DIRECT_URL)
+npm run prisma:migrate   # Run Prisma migrations (dev)
+npm run prisma:seed      # Seed default templates, system settings, and plans
 npm run prisma:studio    # Open Prisma Studio
+npm run admin:promote -- <email> [user|admin|super_admin]  # Promote/demote admin user
+npm run sync:users       # Sync users from Supabase Auth to Postgres
 
 # Deployment
 npm run deploy:dev       # Deploy to AWS dev stage (.env.dev)
