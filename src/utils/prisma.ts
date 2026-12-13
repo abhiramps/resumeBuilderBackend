@@ -16,16 +16,16 @@ if (config.env !== 'production') globalForPrisma.pool = pool;
 const adapter = new PrismaPg(pool);
 
 export const prisma =
-    globalForPrisma.prisma ||
-    new PrismaClient({
-        adapter,
-        log: config.env === 'development' ? ['query', 'error', 'warn'] : ['error'],
-    });
+  globalForPrisma.prisma ||
+  new PrismaClient({
+    adapter,
+    log: config.env === 'development' ? ['query', 'error', 'warn'] : ['error'],
+  });
 
 if (config.env !== 'production') globalForPrisma.prisma = prisma;
 
 // Graceful shutdown
 process.on('beforeExit', async () => {
-    await prisma.$disconnect();
-    await pool.end();
+  await prisma.$disconnect();
+  await pool.end();
 });

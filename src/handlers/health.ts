@@ -1,20 +1,14 @@
 import 'dotenv/config';
 import serverless from 'serverless-http';
-import express from 'express';
-import helmet from 'helmet';
+import { createApp } from '../utils/create-app';
 import logger from '../utils/logger';
 
-const app = express();
+const app = createApp({ enableRequestLogger: false });
 
-// Middleware
-app.use(helmet());
-// CORS is handled by API Gateway - see serverless.yml
-app.use(express.json());
-
-// Health check
 app.get('/health', (_req, res) => {
-    logger.debug('Health check requested');
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  logger.debug('Health check requested');
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+export { app };
 export const handler = serverless(app);

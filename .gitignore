@@ -11,6 +11,8 @@ dist/
 .env.*.local
 .env.dev
 .env.prod
+.env.*
+!.env.example
 
 # Logs
 logs/

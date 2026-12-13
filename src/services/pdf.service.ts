@@ -2,8 +2,6 @@ import puppeteer, { Browser } from 'puppeteer-core';
 
 import { logger } from '../utils/logger';
 
-
-
 // Module-scope cache: persists across warm Lambda invocations.
 // Launching Chromium is ~1s; reusing it keeps subsequent exports fast.
 let cachedBrowser: Browser | null = null;
@@ -11,8 +9,8 @@ let launchPromise: Promise<Browser> | null = null;
 
 async function launchBrowser(): Promise<Browser> {
   const isOffline = process.env.IS_OFFLINE;
-  const isLambda = !isOffline && (process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.AWS_EXECUTION_ENV);
-
+  const isLambda =
+    !isOffline && (process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.AWS_EXECUTION_ENV);
 
   let executablePath: string;
   let args: string[] = [];
@@ -27,10 +25,7 @@ async function launchBrowser(): Promise<Browser> {
       throw new Error('Chromium executable path is undefined');
     }
 
-    args = [
-      ...chromium.default.args,
-      '--disable-dev-shm-usage',
-    ];
+    args = [...chromium.default.args, '--disable-dev-shm-usage'];
   } else {
     const platform = process.platform;
     if (platform === 'darwin') {
@@ -65,8 +60,6 @@ async function getBrowser(): Promise<Browser> {
   // Dedupe concurrent launch attempts (warm container, two requests racing).
   if (launchPromise) {
     return launchPromise;
-
-
   }
 
   launchPromise = launchBrowser()
