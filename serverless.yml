@@ -24,7 +24,7 @@ provider:
   stage: ${opt:stage, 'dev'}
   profile: personal
   memorySize: 1024
-  timeout: 30
+  timeout: 29
   environment:
     NODE_ENV: ${self:provider.stage}
     DATABASE_URL: ${env:DATABASE_URL}
@@ -128,7 +128,7 @@ functions:
   exportPdf:
     handler: src/handlers/export.handler
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)
-    timeout: 30 # Generating PDF might take a few seconds
+    timeout: 29 # Just under API Gateway's 30s HTTP API limit
     ephemeralStorageSize: 2048 # Increase tmp storage for Chromium extraction
     environment:
       FONTCONFIG_PATH: /opt/fonts
@@ -147,7 +147,7 @@ functions:
     events:
       - schedule:
           rate: rate(12 hours)
-          method: eventBridge
+          method: eventBus
           enabled: ${self:custom.keepAliveEnabled.${self:provider.stage}, false}
           description: Keep Supabase free-tier Postgres database active
 
