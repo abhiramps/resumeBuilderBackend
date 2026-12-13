@@ -11,8 +11,13 @@ export interface SignInData {
   password: string;
 }
 
+export type EnrichedAuthUser = User & {
+  fullName?: string;
+  avatarUrl?: string;
+};
+
 export interface AuthResponse {
-  user: User | null;
+  user: EnrichedAuthUser | null;
   session: Session | null;
   requiresEmailVerification?: boolean;
 }

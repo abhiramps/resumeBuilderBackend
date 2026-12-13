@@ -132,7 +132,12 @@ export class AuthService {
     }
 
     return {
-      user: authData.user,
+      user: {
+        ...authData.user,
+        role: dbUser.role,
+        fullName: dbUser.fullName ?? undefined,
+        avatarUrl: dbUser.avatarUrl ?? undefined,
+      },
       session: authData.session,
     };
   }
@@ -204,8 +209,9 @@ export class AuthService {
 
     // Create or update user profile using Prisma
     // OAuth users might not have gone through our signup flow, so we use upsert
+    let dbUser: { role: string; fullName: string | null; avatarUrl: string | null } | null = null;
     if (data.user) {
-      await prisma.user.upsert({
+      dbUser = await prisma.user.upsert({
         where: { id: data.user.id },
         update: {
           lastLoginAt: new Date(),
@@ -222,7 +228,15 @@ export class AuthService {
     }
 
     return {
-      user: data.user,
+      user:
+        data.user && dbUser
+          ? {
+              ...data.user,
+              role: dbUser.role,
+              fullName: dbUser.fullName ?? undefined,
+              avatarUrl: dbUser.avatarUrl ?? undefined,
+            }
+          : data.user,
       session: data.session,
     };
   }
