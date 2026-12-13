@@ -47,7 +47,6 @@ const requiredEnvVars = [
     'SUPABASE_KEY',
     'SUPABASE_SERVICE_KEY',
     'JWT_SECRET',
-    'PDF_SERVICE_URL',
 ];
 
 for (const envVar of requiredEnvVars) {

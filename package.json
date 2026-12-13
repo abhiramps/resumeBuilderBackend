@@ -69,7 +69,7 @@
     "prisma": "^7.0.0",
     "serverless": "^4.22.0",
     "serverless-esbuild": "^1.56.0",
-    "serverless-offline": "^14.4.0",
+    "serverless-offline": "^14.8.5",
     "supertest": "^7.1.4",
     "ts-jest": "^29.4.5",
     "ts-node": "^10.9.2",
