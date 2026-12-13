@@ -50,6 +50,48 @@ export class AuditService {
       });
     }
   }
+
+  async listLogs(params: {
+    page?: number;
+    limit?: number;
+    entityType?: string;
+    action?: string;
+    adminId?: string;
+  }) {
+    const page = Math.max(1, params.page || 1);
+    const limit = Math.min(100, Math.max(1, params.limit || 25));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.AdminAuditLogWhereInput = {};
+    if (params.entityType) where.entityType = params.entityType;
+    if (params.action) where.action = { contains: params.action, mode: 'insensitive' };
+    if (params.adminId) where.adminId = params.adminId;
+
+    const [logs, total] = await Promise.all([
+      prisma.adminAuditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          admin: {
+            select: { id: true, email: true, fullName: true, role: true },
+          },
+        },
+      }),
+      prisma.adminAuditLog.count({ where }),
+    ]);
+
+    return {
+      logs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
 }
 
 export const auditService = new AuditService();
