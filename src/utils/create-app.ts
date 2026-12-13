@@ -17,6 +17,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
   }
   app.use(helmet());
   // CORS is handled by API Gateway - see serverless.yml
+  // Respond 204 to all OPTIONS preflight requests before route matching or auth so
+  // HTTP API Gateway ANY /{proxy+} routes never return 401/404 on CORS preflights.
+  app.options('*', (_req, res) => {
+    res.sendStatus(204);
+  });
   app.use(express.json(jsonLimit ? { limit: jsonLimit } : undefined));
 
   return app;
