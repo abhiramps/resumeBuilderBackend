@@ -32,17 +32,12 @@ provider:
     SUPABASE_URL: ${env:SUPABASE_URL}
     SUPABASE_KEY: ${env:SUPABASE_KEY}
     SUPABASE_SERVICE_KEY: ${env:SUPABASE_SERVICE_KEY}
-    STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY}
-    STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET}
-    JWT_SECRET: ${env:JWT_SECRET}
     FRONTEND_URL: ${env:FRONTEND_URL}
     LOG_LEVEL: ${env:LOG_LEVEL}
     PORT: ${env:PORT}
-    # PDF_SERVICE_URL: ${env:PDF_SERVICE_URL}
   httpApi:
     cors:
       allowedOrigins:
-        - https://resume-builder-seven-mu.vercel.app
         - https://resumebuildr.org
         - https://www.resumebuildr.org
         - https://dev.resumebuildr.org
