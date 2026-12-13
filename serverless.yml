@@ -138,6 +138,16 @@ functions:
           path: /config/public
           method: GET
 
+  admin:
+    handler: src/handlers/admin.handler
+    events:
+      - httpApi:
+          path: /admin/{proxy+}
+          method: ANY
+      - httpApi:
+          path: /admin
+          method: ANY
+
   exportPdf:
     handler: src/handlers/export.handler
     memorySize: 3008 # Chromium needs more memory (max for non-provisioned)
