@@ -162,6 +162,15 @@ functions:
           path: /resumes/export
           method: POST
 
+  importResume:
+    handler: src/handlers/import-resume.handler
+    memorySize: 1024
+    timeout: 29
+    events:
+      - httpApi:
+          path: /resumes/parse
+          method: POST
+
   keepAlive:
     handler: src/handlers/keepAlive.handler
     memorySize: 256

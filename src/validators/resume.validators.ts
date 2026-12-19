@@ -184,3 +184,23 @@ export const updateResumeSchema = Joi.object({
   content: contentUpdateSchema.optional(),
   status: Joi.string().valid('draft', 'published').optional(),
 });
+
+export const parseResumeSchema = Joi.object({
+  fileName: Joi.string().optional().max(255).trim(),
+  mimeType: Joi.string().optional().max(150).trim(),
+  // 5 MB binary -> ~6.9 MB base64 string
+  contentBase64: Joi.string().optional().max(7_200_000),
+  rawText: Joi.string().optional().max(500_000),
+}).or('contentBase64', 'rawText');
+
+export const importResumeSchema = Joi.object({
+  version: Joi.string().optional(),
+  title: Joi.string().optional().min(1).max(255).trim(),
+  templateId: Joi.string().optional().max(100),
+  content: contentUpdateSchema.optional(),
+  resume: Joi.object({
+    title: Joi.string().optional().min(1).max(255).trim(),
+    templateId: Joi.string().optional().max(100),
+    content: contentUpdateSchema.required(),
+  }).optional(),
+}).or('content', 'resume');

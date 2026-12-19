@@ -13,7 +13,10 @@ export interface ExportedResume {
 
 export interface ImportResumeData {
   version?: string;
-  resume: {
+  title?: string;
+  templateId?: string;
+  content?: ResumeContent;
+  resume?: {
     title?: string;
     templateId?: string;
     content: ResumeContent;
