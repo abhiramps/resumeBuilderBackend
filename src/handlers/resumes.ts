@@ -4,7 +4,11 @@ import { Router } from 'express';
 import { ResumeService } from '../services/resume.service';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { validateRequest } from '../middleware/validation.middleware';
-import { createResumeSchema, updateResumeSchema } from '../validators/resume.validators';
+import {
+  createResumeSchema,
+  importResumeSchema,
+  updateResumeSchema,
+} from '../validators/resume.validators';
 import { createApp, mountRouter } from '../utils/create-app';
 import { BadRequestError } from '../utils/errors';
 
@@ -20,14 +24,19 @@ function parsePositiveInt(value: unknown, fallback: number, max?: number): numbe
 }
 
 // Import resume
-router.post('/import', authenticate, async (req: AuthRequest, res, next) => {
-  try {
-    const resume = await resumeService.import(req.user!.id, req.body);
-    res.status(201).json({ data: resume });
-  } catch (error) {
-    next(error);
+router.post(
+  '/import',
+  authenticate,
+  validateRequest(importResumeSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const resume = await resumeService.import(req.user!.id, req.body);
+      res.status(201).json({ data: resume });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // Bulk JSON export (distinct from POST /resumes/export which routes to exportPdf Lambda)
 router.post('/bulk-export', authenticate, async (req: AuthRequest, res, next) => {
