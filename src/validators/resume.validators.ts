@@ -191,6 +191,7 @@ export const parseResumeSchema = Joi.object({
   // 5 MB binary -> ~6.9 MB base64 string
   contentBase64: Joi.string().optional().max(7_200_000),
   rawText: Joi.string().optional().max(500_000),
+  forceAi: Joi.boolean().optional(),
 }).or('contentBase64', 'rawText');
 
 export const importResumeSchema = Joi.object({

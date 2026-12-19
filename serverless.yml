@@ -166,6 +166,16 @@ functions:
     handler: src/handlers/import-resume.handler
     memorySize: 1024
     timeout: 29
+    environment:
+      AI_IMPORT_PROVIDER: ${env:AI_IMPORT_PROVIDER, 'none'}
+      AI_IMPORT_CONFIDENCE_THRESHOLD: ${env:AI_IMPORT_CONFIDENCE_THRESHOLD, '75'}
+      AI_IMPORT_FREE_QUOTA: ${env:AI_IMPORT_FREE_QUOTA, '3'}
+      AI_IMPORT_TIMEOUT_MS: ${env:AI_IMPORT_TIMEOUT_MS, '12000'}
+      AI_IMPORT_MODEL: ${env:AI_IMPORT_MODEL, ''}
+      AI_IMPORT_BASE_URL: ${env:AI_IMPORT_BASE_URL, ''}
+      AI_IMPORT_API_KEY: ${env:AI_IMPORT_API_KEY, ''}
+      CF_ACCOUNT_ID: ${env:CF_ACCOUNT_ID, ''}
+      CF_API_TOKEN: ${env:CF_API_TOKEN, ''}
     events:
       - httpApi:
           path: /resumes/parse

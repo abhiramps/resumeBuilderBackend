@@ -18,7 +18,7 @@ const handleParse = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const result = await parserService.parse(req.body);
+    const result = await parserService.parse(req.body, req.user?.id);
     res.status(200).json({ data: result });
   } catch (error) {
     next(error);

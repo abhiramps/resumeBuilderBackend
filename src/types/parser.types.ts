@@ -185,6 +185,12 @@ export interface ParsedResumeContent {
   sectionOrder: ParsedSectionMetadata[];
 }
 
+export interface AiQuotaInfo {
+  used: number;
+  limit: number; // -1 means unlimited
+  remaining: number; // -1 means unlimited
+}
+
 export interface ParseResumeMeta {
   fileName: string;
   fileType: SupportedImportFileType;
@@ -195,6 +201,9 @@ export interface ParseResumeMeta {
   warnings: string[];
   unmappedLines: string[];
   aiEnhanced: boolean;
+  aiAvailable?: boolean;
+  aiProvider?: string;
+  aiQuota?: AiQuotaInfo;
 }
 
 export interface ParseResumeResponse {
@@ -209,4 +218,5 @@ export interface ParseResumeInput {
   mimeType?: string;
   contentBase64?: string;
   rawText?: string;
+  forceAi?: boolean;
 }

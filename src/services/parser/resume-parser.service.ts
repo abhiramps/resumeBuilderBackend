@@ -18,6 +18,7 @@ import {
 import { BadRequestError } from '../../utils/errors';
 import { logger } from '../../utils/logger';
 import { createAiResumeEnhancer, AiResumeEnhancer } from './ai-enhancer.service';
+import { AiImportQuotaService } from './ai-quota.service';
 import { extractDocxDocument } from './extractors/docx.extractor';
 import { extractJsonResume } from './extractors/json.extractor';
 import { extractPdfDocument } from './extractors/pdf.extractor';
@@ -132,15 +133,23 @@ function buildSuggestedTitle(fullName: string, fileName?: string): string {
 
 export class ResumeParserService {
   private readonly aiEnhancer: AiResumeEnhancer;
+  private readonly quotaService: AiImportQuotaService;
 
-  constructor(aiEnhancer?: AiResumeEnhancer) {
+  constructor(aiEnhancer?: AiResumeEnhancer, quotaService?: AiImportQuotaService) {
     this.aiEnhancer = aiEnhancer || createAiResumeEnhancer();
+    this.quotaService = quotaService || new AiImportQuotaService();
+  }
+
+  private getConfidenceThreshold(): number {
+    const parsed = parseInt(process.env.AI_IMPORT_CONFIDENCE_THRESHOLD || '', 10);
+    if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 100) return parsed;
+    return 75;
   }
 
   /**
    * Parse an uploaded file (base64) or raw pasted text into a structured ParseResumeResponse.
    */
-  async parse(input: ParseResumeInput): Promise<ParseResumeResponse> {
+  async parse(input: ParseResumeInput, userId?: string): Promise<ParseResumeResponse> {
     if (input.rawText && input.rawText.trim().length > 0) {
       const trimmed = input.rawText.trim();
       if (Buffer.byteLength(trimmed, 'utf8') > MAX_IMPORT_FILE_BYTES) {
@@ -155,7 +164,10 @@ export class ResumeParserService {
         }
       }
       const doc = extractTextDocument(trimmed);
-      return this.parseExtractedDocument(doc, 'txt', input.fileName || 'pasted-resume.txt');
+      return this.parseExtractedDocument(doc, 'txt', input.fileName || 'pasted-resume.txt', {
+        forceAi: input.forceAi,
+        userId,
+      });
     }
 
     if (!input.contentBase64) {
@@ -227,7 +239,10 @@ export class ResumeParserService {
       );
     }
 
-    return this.parseExtractedDocument(document, fileType, fileName);
+    return this.parseExtractedDocument(document, fileType, fileName, {
+      forceAi: input.forceAi,
+      userId,
+    });
   }
 
   /**
@@ -237,7 +252,8 @@ export class ResumeParserService {
   async parseExtractedDocument(
     document: ParsedDocument,
     fileType: SupportedImportFileType,
-    fileName: string
+    fileName: string,
+    options: { forceAi?: boolean; userId?: string } = {}
   ): Promise<ParseResumeResponse> {
     const { headerLines, sections, unmappedLines } = classifyDocumentSections(document.lines);
     const personalInfo = parsePersonalInfo(headerLines, document.lines, document.hyperlinks);
@@ -455,6 +471,7 @@ export class ResumeParserService {
       sectionOrder,
     };
 
+    const aiAvailable = this.aiEnhancer.isEnabled();
     const result: ParseResumeResponse = {
       suggestedTitle: buildSuggestedTitle(personalInfo.fullName, fileName),
       suggestedTemplateId: 'professional',
@@ -469,15 +486,47 @@ export class ResumeParserService {
         warnings,
         unmappedLines,
         aiEnhanced: false,
+        aiAvailable,
       },
     };
 
-    // Pluggable Phase 2 hook: only invokes AI enhancer when enabled & confidence < 75
-    if (this.aiEnhancer.isEnabled() && overallConfidence < 75) {
-      try {
-        return await this.aiEnhancer.enhance(document, result);
-      } catch {
-        return result;
+    // Hybrid Phase 2 AI Enhancer: auto-runs below confidence threshold OR when user requests forceAi
+    if (aiAvailable) {
+      const quota = await this.quotaService.getQuota(options.userId);
+      result.meta.aiQuota = quota;
+
+      const threshold = this.getConfidenceThreshold();
+      const shouldEnhance = Boolean(options.forceAi) || overallConfidence < threshold;
+
+      if (shouldEnhance) {
+        const hasRemainingQuota = quota.limit === -1 || quota.remaining > 0;
+        if (!hasRemainingQuota) {
+          if (options.forceAi) {
+            result.meta.warnings.push(
+              `You have used all ${quota.limit} free AI-enhanced parses. You can still review and edit the parsed fields below.`
+            );
+          }
+          return result;
+        }
+
+        try {
+          const enhanced = await this.aiEnhancer.enhance(document, result);
+          const updatedQuota = await this.quotaService.recordUsage(options.userId);
+          enhanced.meta.aiQuota = updatedQuota;
+          return enhanced;
+        } catch (err) {
+          logger.warn('AI resume enhancement failed; falling back to deterministic result', {
+            provider: this.aiEnhancer.provider,
+            fileName,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (options.forceAi) {
+            result.meta.warnings.push(
+              'AI enhancement was temporarily unavailable — showing deterministic parse instead.'
+            );
+          }
+          return result;
+        }
       }
     }
 
