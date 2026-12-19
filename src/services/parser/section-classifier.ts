@@ -109,6 +109,9 @@ function scoreVisualHeader(
   if (line.isBullet) return 0;
   if (EMAIL_REGEX.test(text) || URL_REGEX.test(text) || PHONE_REGEX.test(text)) return 0;
   if (hasDateRange(text)) return 0;
+  // Never treat an institution name (e.g. "KERALA TECHNOLOGICAL UNIVERSITY, TRIVANDRUM")
+  // or degree line as a novel section header
+  if (INSTITUTION_KEYWORDS.test(text) || DEGREE_PATTERNS.some((rx) => rx.test(text))) return 0;
 
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 6 || text.length > 52) return 0;
@@ -118,8 +121,8 @@ function scoreVisualHeader(
   if (text.includes(':') && text.split(':')[1].trim().length > 0) return 0;
   // Pipe-separated metadata lines ("Senior Engineer | Acme Corp") are entries, not headers
   if (text.includes('|') || text.includes('•')) return 0;
-  // Comma-separated lists ("React, TypeScript, Node.js") are body content
-  if ((text.match(/,/g) || []).length >= 2) return 0;
+  // Comma-separated lists or "ENTITY, LOCATION" lines are body content, not headers
+  if (text.includes(',')) return 0;
 
   let score = 0;
 

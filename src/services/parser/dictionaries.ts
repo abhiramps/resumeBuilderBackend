@@ -54,6 +54,7 @@ export const SECTION_HEADING_ALIASES: Record<CanonicalSectionType, string[]> = {
     'career history',
     'professional history',
     'career',
+    'career experience',
     'career trajectory',
     'career journey',
     'career progression',

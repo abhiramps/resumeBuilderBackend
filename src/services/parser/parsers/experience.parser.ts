@@ -9,6 +9,9 @@ import {
 import { extractDateRange, ParsedDateRange, stripDateSpan } from '../utils/date.utils';
 import { stripBullet } from '../utils/text-similarity.utils';
 
+const SUBHEADING_BODY_REGEX =
+  /^(?:project\s*(?:title|name)?|client|team|product|environment|tech(?:nologies|\s*stack)?|key\s*(?:responsibilities|achievements)|responsibilities|role\s+summary)\s*:/i;
+
 function scoreAsJobTitle(text: string): number {
   const tokens = text
     .toLowerCase()
@@ -220,6 +223,9 @@ function parseEntryBody(bodyLines: DocumentLine[]): {
 
     if (line.isBullet) {
       achievements.push(stripBullet(text));
+    } else if (SUBHEADING_BODY_REGEX.test(text)) {
+      // Keep sub-project headings ("Project Title: Client manager - Guardian online") as clean standalone items
+      achievements.push(text.replace(/:\s*:/g, ': ').trim());
     } else if (achievements.length > 0) {
       // Continuation line of the previous wrapped bullet
       achievements[achievements.length - 1] =
@@ -251,15 +257,17 @@ export function parseExperienceSection(lines: DocumentLine[]): {
     const line = lines[i];
     const lineHasDate = extractDateRange(line.text) !== null;
     const nextLineHasDate = i + 1 < lines.length && extractDateRange(lines[i + 1].text) !== null;
+    const isSubheadingBody = SUBHEADING_BODY_REGEX.test(line.text.trim());
 
     // Detect start of a new entry:
     // 1. First line
     // 2. After we already saw body bullets/description, a non-bullet line with a date range, OR
-    //    a bold/prominent header line followed by a date line or bullets
+    //    a bold/prominent header line followed by a date line or bullets (excluding "Project Title:" subheadings!)
     const isTransitionFromBody =
       current !== null &&
       current.bodyLines.length > 0 &&
       !line.isBullet &&
+      !isSubheadingBody &&
       (lineHasDate ||
         nextLineHasDate ||
         (line.isBold && line.text.length <= 90) ||
@@ -271,6 +279,7 @@ export function parseExperienceSection(lines: DocumentLine[]): {
       current.bodyLines.length === 0 &&
       current.headerLines.some((h) => extractDateRange(h.text) !== null) &&
       !line.isBullet &&
+      !isSubheadingBody &&
       lineHasDate;
 
     if (!current || isTransitionFromBody || isNewDatedEntryWithoutBody) {
@@ -279,11 +288,12 @@ export function parseExperienceSection(lines: DocumentLine[]): {
       continue;
     }
 
-    // Still inside header zone of current entry (max 3 header lines, before any bullet)
+    // Still inside header zone of current entry (max 3 header lines, before any bullet or "Project Title:" subheading)
     const currentHasDate = current.headerLines.some((h) => extractDateRange(h.text) !== null);
     const looksLikeSecondHeaderLine =
       current.bodyLines.length === 0 &&
       !line.isBullet &&
+      !isSubheadingBody &&
       current.headerLines.length < 3 &&
       (lineHasDate ||
         (!currentHasDate && line.text.length <= 90) ||

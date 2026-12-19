@@ -8,7 +8,7 @@ import { hasDateRange } from '../utils/date.utils';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
 const PHONE_CANDIDATE_REGEX =
-  /(?:(?:\+|00)\d{1,3}[\s.-]?)?(?:\(\d{2,5}\)[\s.-]?|\d{2,5}[\s.-]?)\d{3,5}[\s.-]?\d{3,5}(?:[\s.-]?\d{1,4})?/g;
+  /(?:(?:\(\s*(?:\+|00)\d{1,3}\s*\)|(?:\+|00)\d{1,3})[\s.-]?)?(?:\(\d{2,5}\)[\s.-]?|\d{2,5}[\s.-]?)\d{3,5}[\s.-]?\d{3,5}(?:[\s.-]?\d{1,4})?/g;
 const LINKEDIN_REGEX = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+\/?/i;
 const GITHUB_REGEX = /(?:https?:\/\/)?(?:www\.)?github\.com\/[a-zA-Z0-9_-]+(?:\/)?(?=\s|$|[|•·,)])/i;
 const GENERIC_URL_REGEX =
@@ -116,24 +116,88 @@ function countJobTitleHits(text: string): number {
 }
 
 /**
+ * Extract the dominant largest-font text cluster from a banner line that mixes
+ * a big Name on the left with smaller Email/Phone contact info on the right.
+ */
+function extractLargestFontNameFragment(line: DocumentLine): string | null {
+  if (!line.items || line.items.length < 2) return null;
+  const maxFs = Math.max(...line.items.map((it) => it.fontSize));
+  const minFs = Math.min(...line.items.map((it) => it.fontSize));
+  // Only split when there's a clear typographic hierarchy on the same horizontal row
+  if (maxFs - minFs < 3) return null;
+
+  const largeItems = line.items
+    .filter((it) => it.fontSize >= maxFs * 0.85 && it.text.trim().length > 0)
+    .sort((a, b) => a.x - b.x);
+  if (largeItems.length === 0) return null;
+
+  const text = largeItems
+    .map((it) => it.text.trim())
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || null;
+}
+
+/**
+ * Strip embedded emails, URLs, phones, and bullets from a mixed header line
+ * to test whether the leading prefix is a clean full name.
+ */
+function extractCleanedNameFragment(line: DocumentLine): string {
+  const fontCluster = extractLargestFontNameFragment(line);
+  if (fontCluster) return fontCluster;
+
+  let text = line.text.trim();
+  // Strip email, URLs, and phone numbers
+  text = text
+    .replace(new RegExp(EMAIL_REGEX.source, 'g'), ' | ')
+    .replace(/(?:https?:\/\/|www\.)[^\s|•·]+/gi, ' | ')
+    .replace(PHONE_CANDIDATE_REGEX, ' | ');
+
+  return text.split(/\s*[|•·—–]\s*/)[0].replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Score a candidate line for being the candidate's Full Name.
  */
-function scoreNameCandidate(line: DocumentLine, index: number, maxFontSizeInHeader: number): number {
-  const text = line.text.trim();
-  if (!text) return -10;
-  if (EMAIL_REGEX.test(text) || /https?:\/\/|linkedin\.com|github\.com/i.test(text)) return -10;
-  if (extractPhone(text)) return -10;
-  if (/\d/.test(text)) return -6;
-  if (text.includes(':') || text.includes('@')) return -8;
+function scoreNameCandidate(
+  line: DocumentLine,
+  index: number,
+  maxFontSizeInHeader: number
+): { score: number; candidateName: string } {
+  const rawText = line.text.trim();
+  if (!rawText) return { score: -10, candidateName: '' };
 
-  // Handle "John Doe | Senior Software Engineer" by scoring the first segment
-  const primary = text.split(/\s*[|•—–-]\s*/)[0].trim();
+  const hasFontSplitBanner = extractLargestFontNameFragment(line) !== null;
+  const hasContactNoise =
+    EMAIL_REGEX.test(rawText) ||
+    /https?:\/\/|linkedin\.com|github\.com/i.test(rawText) ||
+    Boolean(extractPhone(rawText));
+
+  // If line has contact info, only allow it as a name candidate when either:
+  // (a) the name sits in a distinctly larger font on the same banner row, or
+  // (b) it's line 0 and stripping contact tokens leaves a clean 2-4 word name.
+  if (hasContactNoise && !hasFontSplitBanner && index > 0) {
+    return { score: -10, candidateName: '' };
+  }
+
+  const primary = hasContactNoise
+    ? extractCleanedNameFragment(line)
+    : rawText.split(/\s*[|•—–-]\s*/)[0].trim();
+
+  if (!primary || /\d/.test(primary) || primary.includes(':') || primary.includes('@')) {
+    return { score: -8, candidateName: '' };
+  }
+
   const words = primary.split(/\s+/).filter(Boolean);
-  if (words.length < 2 || words.length > 4) return -4;
-  if (!words.every((w) => /^[A-Za-z][A-Za-z.'-]*$/.test(w))) return -5;
+  if (words.length < 2 || words.length > 4) return { score: -4, candidateName: '' };
+  if (!words.every((w) => /^[A-Za-z][A-Za-z.'-]*$/.test(w))) {
+    return { score: -5, candidateName: '' };
+  }
 
   let score = 0;
   if (line.maxFontSize >= maxFontSizeInHeader - 0.5 && maxFontSizeInHeader > 11) score += 4;
+  if (hasFontSplitBanner) score += 2.5;
   if (index === 0) score += 2.5;
   else if (index === 1) score += 1.0;
   if (line.isBold) score += 1.5;
@@ -148,7 +212,7 @@ function scoreNameCandidate(line: DocumentLine, index: number, maxFontSizeInHead
   const isTitleCase = words.every((w) => /^[A-Z][a-z.'-]*$/.test(w));
   if (isTitleCase) score += 1.5;
 
-  return score;
+  return { score, candidateName: primary };
 }
 
 /**
@@ -260,25 +324,32 @@ export function parsePersonalInfo(
     }
   }
 
-  // 4. Full Name (weighted feature scoring)
+  // 4. Full Name (weighted feature scoring, supporting banner lines with Name + Contact on same row)
   const maxFontSizeInHeader = Math.max(...searchPool.map((l) => l.maxFontSize), 10);
   let bestNameIdx = -1;
   let bestNameScore = 0;
+  let bestCandidateName = '';
   for (let i = 0; i < Math.min(searchPool.length, 8); i++) {
-    const score = scoreNameCandidate(searchPool[i], i, maxFontSizeInHeader);
-    if (score > bestNameScore) {
+    const { score, candidateName } = scoreNameCandidate(searchPool[i], i, maxFontSizeInHeader);
+    if (score > bestNameScore && candidateName) {
       bestNameScore = score;
       bestNameIdx = i;
+      bestCandidateName = candidateName;
     }
   }
 
   let fullName = '';
   let inlineRole = '';
   if (bestNameIdx >= 0) {
+    fullName = bestCandidateName;
     const rawNameLine = searchPool[bestNameIdx].text.trim();
     const pipeParts = rawNameLine.split(/\s*[|—–]\s*/);
-    fullName = pipeParts[0].trim();
-    if (pipeParts.length >= 2 && countJobTitleHits(pipeParts[1]) > 0) {
+    if (
+      pipeParts.length >= 2 &&
+      !EMAIL_REGEX.test(pipeParts[1]) &&
+      !extractPhone(pipeParts[1]) &&
+      countJobTitleHits(pipeParts[1]) > 0
+    ) {
       inlineRole = pipeParts[1].trim();
     }
   }

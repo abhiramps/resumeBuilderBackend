@@ -265,6 +265,110 @@ Spoke at JSConf India 2024 on serverless performance optimization and zero-downt
       // High confidence
       expect(result.meta.overallConfidence).toBeGreaterThanOrEqual(80);
       expect(result.content.sectionOrder.length).toBeGreaterThanOrEqual(6);
+
+      // Canonical default section titles & canonical default order
+      const canonicalTypes = result.content.sectionOrder
+        .filter((s) => s.type !== 'custom')
+        .map((s) => ({ type: s.type, title: s.title }));
+      expect(canonicalTypes).toEqual([
+        { type: 'summary', title: 'Professional Summary' },
+        { type: 'skills', title: 'Technical Skills' },
+        { type: 'experience', title: 'Work Experience' },
+        { type: 'projects', title: 'Projects' },
+        { type: 'education', title: 'Education' },
+        { type: 'certifications', title: 'Certifications' },
+        { type: 'additional-info', title: 'Additional Information' },
+      ]);
+    });
+
+    it('handles non-ATS graphic banner (Name + Email on same row), 3-column skill grid, ALL CAPS university, and Project Title subheadings', async () => {
+      const doc: ParsedDocument = {
+        pageCount: 2,
+        layoutType: 'single-column',
+        isScannedPdf: false,
+        rawText: 'Hormese Johnson hormese1236johnson@gmail.com (+91) 8078041997',
+        hyperlinks: [],
+        lines: [
+          makeLine('Hormese Johnson hormese1236johnson@gmail.com (+91) 8078041997', {
+            maxFontSize: 26.7,
+            items: [
+              {
+                text: 'Hormese Johnson',
+                x: 36,
+                y: 724,
+                width: 190,
+                height: 26.7,
+                fontSize: 26.7,
+                fontName: 'Regular',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 1,
+              },
+              {
+                text: 'hormese1236johnson@gmail.com (+91) 8078041997',
+                x: 300,
+                y: 724,
+                width: 240,
+                height: 10,
+                fontSize: 10,
+                fontName: 'Regular',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 1,
+              },
+            ],
+          }),
+          makeLine('React Developer', { maxFontSize: 14 }),
+          makeLine('Career Experience', { maxFontSize: 24.6, gapAbove: 20 }),
+          makeLine('Senior Software Engineer at Aspire Systems June 2021 — Present'),
+          makeLine('Project Title: Client manager - Guardian online'),
+          makeLine('• Built responsive React UI components.'),
+          makeLine('Project Title: Activity capture - Guardian online'),
+          makeLine('• Added unit tests with Jest.'),
+          makeLine('Education', { maxFontSize: 24.6, gapAbove: 20 }),
+          makeLine('B.Tech/B.E., January 2020'),
+          makeLine('KERALA TECHNOLOGICAL UNIVERSITY, TRIVANDRUM', { isAllCaps: true }),
+          makeLine('Areas of Expertise', { maxFontSize: 24.6, gapAbove: 20 }),
+          makeLine('• React.Js JavaScript Agile Methodology', {
+            isBullet: true,
+            items: [
+              { text: '•', x: 38, y: 600, width: 5, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
+              { text: 'React.Js', x: 51, y: 600, width: 40, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
+              { text: 'JavaScript', x: 200, y: 600, width: 50, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
+              { text: 'Agile Methodology', x: 380, y: 600, width: 85, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
+            ],
+          }),
+        ],
+      };
+
+      const result = await parserService.parseExtractedDocument(doc, 'pdf', 'HormeseAspire_frontend.pdf');
+
+      expect(result.content.personalInfo.fullName).toBe('Hormese Johnson');
+      expect(result.content.personalInfo.phone).toBe('(+91) 8078041997');
+      expect(result.content.experience).toHaveLength(1);
+      expect(result.content.experience[0]).toMatchObject({
+        jobTitle: 'Senior Software Engineer',
+        company: 'Aspire Systems',
+        location: '',
+        startDate: '2021-06',
+        current: true,
+      });
+      expect(result.content.education[0].institution).toBe(
+        'KERALA TECHNOLOGICAL UNIVERSITY, TRIVANDRUM'
+      );
+      expect(result.content.skills.map((s) => s.name)).toEqual([
+        'React.Js',
+        'JavaScript',
+        'Agile Methodology',
+      ]);
+      // Default titles & default order (Skills before Work Experience before Education)
+      expect(result.content.sectionOrder.map((s) => s.title)).toEqual([
+        'Technical Skills',
+        'Work Experience',
+        'Education',
+      ]);
     });
 
     it('detects unlabeled summary paragraphs directly beneath the contact header', async () => {

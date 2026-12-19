@@ -263,7 +263,35 @@ function groupItemsIntoLines(items: RawTextItem[], column: number): DocumentLine
     prevHeight = maxHeight;
   }
 
-  return lines;
+  // Merge standalone bullet-only lines (e.g. a "•" glyph whose baseline sits slightly
+  // above the text line in graphic/Canva/Docs PDFs) onto the immediately following text line.
+  const mergedLines: DocumentLine[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const curr = lines[i];
+    const isLoneBullet = /^[\u2022\u25CF\u25CB\u25AA\u25AB\u25A0\u25B8\u25BA\u25B6\u2023\u2043\u00B7\u2219\u27A2•\-–—*]$/.test(
+      curr.text.trim()
+    );
+    const next = lines[i + 1];
+    if (
+      isLoneBullet &&
+      next &&
+      next.page === curr.page &&
+      next.column === curr.column &&
+      Math.abs(curr.y - next.y) <= Math.max(next.maxFontSize, 10) * 1.8
+    ) {
+      mergedLines.push({
+        ...next,
+        text: `• ${next.text.replace(/^•\s*/, '')}`,
+        isBullet: true,
+        gapAbove: Math.max(curr.gapAbove, next.gapAbove),
+      });
+      i++; // consume next
+    } else {
+      mergedLines.push(curr);
+    }
+  }
+
+  return mergedLines;
 }
 
 /**

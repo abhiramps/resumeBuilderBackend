@@ -36,13 +36,27 @@ export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const DEFAULT_SECTION_TITLES: Record<CanonicalSectionType, string> = {
   summary: 'Professional Summary',
+  skills: 'Technical Skills',
   experience: 'Work Experience',
   projects: 'Projects',
-  skills: 'Technical Skills',
   education: 'Education',
   certifications: 'Certifications',
   'additional-info': 'Additional Information',
   custom: 'Custom Section',
+};
+
+/**
+ * Canonical default section order matching `resumeBuilderFrontend/src/constants/defaultResume.ts`.
+ */
+const DEFAULT_SECTION_ORDER_PRIORITY: Record<CanonicalSectionType, number> = {
+  summary: 0,
+  skills: 1,
+  experience: 2,
+  projects: 3,
+  education: 4,
+  certifications: 5,
+  'additional-info': 6,
+  custom: 7,
 };
 
 function detectFileType(
@@ -243,16 +257,16 @@ export class ResumeParserService {
     let orderIdx = 0;
     let totalDefaultedMonths = 0;
 
-    const ensureCanonicalMeta = (type: CanonicalSectionType, heading: string) => {
+    const ensureCanonicalMeta = (type: CanonicalSectionType) => {
       if (type === 'custom') return;
       if (addedCanonicalIds.has(type)) return;
       addedCanonicalIds.add(type);
       sectionOrder.push({
         id: type,
         type,
-        title: heading || DEFAULT_SECTION_TITLES[type],
+        title: DEFAULT_SECTION_TITLES[type],
         enabled: true,
-        order: orderIdx++,
+        order: DEFAULT_SECTION_ORDER_PRIORITY[type],
       });
     };
 
@@ -270,7 +284,7 @@ export class ResumeParserService {
           if (text) {
             summary = summary ? `${summary}\n\n${text}` : text;
             itemCount = 1;
-            ensureCanonicalMeta('summary', block.detectedHeading);
+            ensureCanonicalMeta('summary');
           }
           break;
         }
@@ -280,7 +294,7 @@ export class ResumeParserService {
           totalDefaultedMonths += res.defaultedMonthCount;
           itemCount = res.experiences.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('experience', block.detectedHeading);
+            ensureCanonicalMeta('experience');
           }
           break;
         }
@@ -290,7 +304,7 @@ export class ResumeParserService {
           totalDefaultedMonths += res.defaultedMonthCount;
           itemCount = res.education.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('education', block.detectedHeading);
+            ensureCanonicalMeta('education');
           }
           break;
         }
@@ -302,7 +316,7 @@ export class ResumeParserService {
           skills.push(...uniqueNew);
           itemCount = uniqueNew.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('skills', block.detectedHeading);
+            ensureCanonicalMeta('skills');
           }
           break;
         }
@@ -312,17 +326,26 @@ export class ResumeParserService {
           totalDefaultedMonths += res.defaultedMonthCount;
           itemCount = res.projects.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('projects', block.detectedHeading);
+            ensureCanonicalMeta('projects');
           }
           break;
         }
         case 'certifications': {
           const res = parseCertificationsSection(block.lines);
-          certifications.push(...res.certifications);
+          const existingCerts = new Set(
+            certifications.map((c) => `${c.name.toLowerCase()}|${c.issuer.toLowerCase()}`)
+          );
+          const uniqueNew = res.certifications.filter((c) => {
+            const key = `${c.name.toLowerCase()}|${c.issuer.toLowerCase()}`;
+            if (existingCerts.has(key)) return false;
+            existingCerts.add(key);
+            return true;
+          });
+          certifications.push(...uniqueNew);
           totalDefaultedMonths += res.defaultedMonthCount;
-          itemCount = res.certifications.length;
+          itemCount = uniqueNew.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('certifications', block.detectedHeading);
+            ensureCanonicalMeta('certifications');
           }
           break;
         }
@@ -331,7 +354,7 @@ export class ResumeParserService {
           additionalInfo.push(...items);
           itemCount = items.length;
           if (itemCount > 0) {
-            ensureCanonicalMeta('additional-info', 'Additional Information');
+            ensureCanonicalMeta('additional-info');
           }
           break;
         }
@@ -344,7 +367,7 @@ export class ResumeParserService {
               type: 'custom',
               title: cs.title,
               enabled: true,
-              order: orderIdx++,
+              order: DEFAULT_SECTION_ORDER_PRIORITY.custom + orderIdx++,
             });
             itemCount = 1;
           }
@@ -367,6 +390,21 @@ export class ResumeParserService {
         });
       }
     }
+
+    // Sort both sectionOrder and sectionReports into our app's canonical default section order
+    sectionOrder.sort((a, b) => a.order - b.order);
+    sectionOrder.forEach((sec, idx) => {
+      sec.order = idx;
+      if (sec.type === 'custom') {
+        const cs = customSections.find((c) => c.id === sec.id);
+        if (cs) cs.order = idx;
+      }
+    });
+    sectionReports.sort(
+      (a, b) =>
+        DEFAULT_SECTION_ORDER_PRIORITY[a.mappedType] -
+        DEFAULT_SECTION_ORDER_PRIORITY[b.mappedType]
+    );
 
     // Build actionable warnings & overall confidence score (0..100)
     const warnings: string[] = [];

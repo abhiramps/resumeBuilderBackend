@@ -91,11 +91,57 @@ function autoCategorizeSkill(skillName: string): string {
 }
 
 /**
+ * Split a PDF line containing multiple horizontally spaced skill columns
+ * (e.g. a 2- or 3-column bulleted grid like "• React.Js   • JavaScript   • Agile Methodology")
+ * using item X-coordinate gaps when raw items are available.
+ */
+function splitGridColumnsFromLine(line: DocumentLine): string[] | null {
+  if (!line.items || line.items.length < 2) return null;
+  const sorted = [...line.items]
+    .filter((it) => it.text.trim().length > 0)
+    .sort((a, b) => a.x - b.x);
+  if (sorted.length < 2) return null;
+
+  const groups: string[] = [];
+  let current = sorted[0].text;
+  let hasWideColumnGap = false;
+
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const gap = curr.x - (prev.x + prev.width);
+    const colGapThreshold = Math.max(curr.fontSize, prev.fontSize, 10) * 2.2;
+    const isInlineBullet = /^[\u2022\u25CF\u25CB\u25AA\u25B8•·]$/.test(curr.text.trim());
+
+    if (gap > colGapThreshold || isInlineBullet) {
+      if (gap > colGapThreshold) hasWideColumnGap = true;
+      const cleaned = stripBullet(current).trim();
+      if (cleaned) groups.push(cleaned);
+      current = isInlineBullet ? '' : curr.text;
+    } else {
+      const spaceThreshold = Math.max(curr.fontSize, prev.fontSize) * 0.18;
+      const needsSpace =
+        current.length > 0 &&
+        gap > spaceThreshold &&
+        !current.endsWith(' ') &&
+        !curr.text.startsWith(' ');
+      current += (needsSpace ? ' ' : '') + curr.text;
+    }
+  }
+
+  const lastCleaned = stripBullet(current).trim();
+  if (lastCleaned) groups.push(lastCleaned);
+
+  return hasWideColumnGap && groups.length >= 2 ? groups : null;
+}
+
+/**
  * Parse a Skills section block supporting:
  * 1. Categorized lines ("Languages: Python, TypeScript, Go")
- * 2. Flat comma/pipe/bullet lists ("React • Node.js • PostgreSQL • Docker")
- * 3. Parenthetical groups ("AWS (EC2, S3, Lambda)")
- * 4. Proficiency levels ("Python (Expert)")
+ * 2. Multi-column PDF skill grids ("• React.Js   • JavaScript   • Agile Methodology")
+ * 3. Flat comma/pipe/bullet lists ("React • Node.js • PostgreSQL • Docker")
+ * 4. Parenthetical groups ("AWS (EC2, S3, Lambda)")
+ * 5. Proficiency levels ("Python (Expert)")
  */
 export function parseSkillsSection(lines: DocumentLine[]): ParsedSkill[] {
   const skills: ParsedSkill[] = [];
@@ -126,6 +172,17 @@ export function parseSkillsSection(lines: DocumentLine[]): ParsedSkill[] {
   };
 
   for (const line of lines) {
+    // Case 0: Multi-column PDF skill grid on a single horizontal row
+    const gridCells = splitGridColumnsFromLine(line);
+    if (gridCells) {
+      for (const cell of gridCells) {
+        for (const tok of splitRespectingParens(cell)) {
+          addSkill(tok, activeCategory);
+        }
+      }
+      continue;
+    }
+
     const cleaned = stripBullet(line.text);
     if (!cleaned) continue;
 

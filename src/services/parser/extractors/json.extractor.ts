@@ -74,9 +74,9 @@ function buildSectionOrderAndReports(
       sectionOrder.push({ id, type, title, enabled: true, order: order++ });
     };
     addSection('summary', 'summary', 'Professional Summary', content.summary ? 1 : 0);
+    addSection('skills', 'skills', 'Technical Skills', content.skills.length);
     addSection('experience', 'experience', 'Work Experience', content.experience.length);
     addSection('projects', 'projects', 'Projects', content.projects.length);
-    addSection('skills', 'skills', 'Technical Skills', content.skills.length);
     addSection('education', 'education', 'Education', content.education.length);
     addSection('certifications', 'certifications', 'Certifications', content.certifications.length);
     addSection(
