@@ -384,13 +384,20 @@ export class ResumeService {
   }
 
   async import(userId: string, data: ImportResumeData): Promise<Resume> {
+    // Support both flat { title, templateId, content } and wrapped { version, resume: { ... } }
+    const resumePayload = data.resume ?? {
+      title: data.title,
+      templateId: data.templateId,
+      content: data.content,
+    };
+
     // Validate import data
-    if (!data.resume || !data.resume.content) {
+    if (!resumePayload || !resumePayload.content) {
       throw new BadRequestError('Invalid import data: resume content is required');
     }
 
     // Check version compatibility
-    if (data.version && data.version !== '1.0') {
+    if (data.version && data.version !== '1.0' && data.version !== '1.0.0') {
       throw new BadRequestError(`Unsupported import version: ${data.version}`);
     }
 
@@ -404,9 +411,9 @@ export class ResumeService {
     const resume = await prisma.resume.create({
       data: {
         userId,
-        title: data.resume.title || 'Imported Resume',
-        templateId: data.resume.templateId || 'modern',
-        content: data.resume.content as Prisma.InputJsonValue,
+        title: resumePayload.title || 'Imported Resume',
+        templateId: resumePayload.templateId || 'professional',
+        content: resumePayload.content as Prisma.InputJsonValue,
         status: 'draft',
       },
     });

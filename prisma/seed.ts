@@ -394,6 +394,14 @@ const DEFAULT_SETTINGS = [
     isPublic: false,
   },
   {
+    key: 'free_max_ai_imports',
+    value: 3,
+    category: 'limits',
+    label: 'Free Tier AI Resume Imports',
+    description: 'Maximum AI-enhanced resume imports for free-tier users (-1 for unlimited).',
+    isPublic: false,
+  },
+  {
     key: 'max_versions_per_resume',
     value: 20,
     category: 'limits',
@@ -468,6 +476,7 @@ const DEFAULT_PLANS = [
     limits: {
       maxResumes: 5,
       maxExportsPerMonth: 10,
+      aiImports: 3,
       premiumTemplates: false,
     },
     providerIds: {},
@@ -490,6 +499,7 @@ const DEFAULT_PLANS = [
     limits: {
       maxResumes: -1,
       maxExportsPerMonth: -1,
+      aiImports: 50,
       premiumTemplates: true,
     },
     providerIds: {
