@@ -19,11 +19,15 @@ const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 
 const SYSTEM_PROMPT = `You are a strict, accurate resume-to-JSON extraction engine.
 Rules:
-1. Extract ONLY facts explicitly present in the provided resume text. NEVER invent dates, companies, degrees, metrics, or skills.
+1. Extract ONLY facts explicitly present in the provided resume text. NEVER invent or copy dates, companies, degrees, metrics, or skills. Do NOT copy Work Experience dates onto Projects that have no dates.
 2. Output ONLY a single valid JSON object matching the exact schema below. Do not include markdown commentary or explanations.
-3. Normalize all dates to "YYYY-MM" (use "YYYY-01" if only a year is given). If a role is ongoing ("Present"/"Current"), set "current": true and omit "endDate".
-4. Preserve all bullet points under "achievements" as clean strings without leading bullet symbols.
-5. Keep any unrecognized sections under "customSections" so zero information is lost.
+3. Preserve the FULL professional summary (all sentences, do not shorten). For "experience" and "projects":
+   - Default "description" to "". ONLY populate "description" if the resume explicitly contains a non-bulleted Role Summary / Project Overview paragraph or subtitle separate from the bullet points. NEVER put action-verb bullet points or responsibilities (e.g., lines starting with Developed, Built, Implemented, Wrote, Managed, Worked, Fixed, Integrated, Styled, Collaborated, etc.) into "description".
+   - Put EVERY bullet point / responsibility sentence as its OWN separate string element inside "achievements" (without leading bullet symbols). NEVER drop, condense, or merge multiple bullets/sentences into a single "achievements" string.
+4. Normalize explicit dates to "YYYY-MM" (use "YYYY-01" if only a year is given). If a role is ongoing ("Present"/"Current"), set "current": true and "endDate": "". If an entry (such as a project) has NO date in the resume, set "startDate": "", "endDate": "", and "current": false. For Education with only a single graduation date, put it in "endDate" and leave "startDate": "". For Education, keep the full degree and field of study together in "degree" (e.g., "B.Tech, Computer Science Engineering").
+5. Put ALL technical skills, frameworks, tools, methodologies, and programming languages (e.g., TypeScript, JavaScript, Python, Java, SQL) into "skills" with their category from the resume (include wrapped lines).
+6. "additionalInfo" is ONLY for non-technical supplementary items such as spoken/human languages (e.g., English, Spanish, Hindi), awards, honors, volunteering, publications, or hobbies. NEVER put programming languages or technical skills in "additionalInfo". If the resume has no such items, return "additionalInfo": [].
+7. NEVER duplicate any section or content already extracted into "summary", "skills", "experience", "projects", "education", "certifications", or "additionalInfo" into "customSections". Use "customSections" ONLY for genuinely separate, unrecognized sections that do not fit any standard field above (e.g., Patents, Security Clearance). If all sections fit the standard schema, return "customSections": [].
 
 Target JSON Schema:
 {
@@ -43,8 +47,8 @@ Target JSON Schema:
       "jobTitle": "",
       "company": "",
       "location": "",
-      "startDate": "YYYY-MM",
-      "endDate": "YYYY-MM",
+      "startDate": "",
+      "endDate": "",
       "current": false,
       "description": "",
       "achievements": []
@@ -55,8 +59,8 @@ Target JSON Schema:
       "degree": "",
       "institution": "",
       "location": "",
-      "startDate": "YYYY-MM",
-      "endDate": "YYYY-MM",
+      "startDate": "",
+      "endDate": "",
       "gpa": "",
       "coursework": []
     }
@@ -69,8 +73,8 @@ Target JSON Schema:
       "name": "",
       "description": "",
       "techStack": [],
-      "startDate": "YYYY-MM",
-      "endDate": "YYYY-MM",
+      "startDate": "",
+      "endDate": "",
       "current": false,
       "url": "",
       "githubUrl": "",
@@ -78,10 +82,10 @@ Target JSON Schema:
     }
   ],
   "certifications": [
-    { "name": "", "issuer": "", "issueDate": "YYYY-MM", "expiryDate": "", "credentialId": "", "url": "" }
+    { "name": "", "issuer": "", "issueDate": "", "expiryDate": "", "credentialId": "", "url": "" }
   ],
   "additionalInfo": [
-    { "title": "Languages", "content": [] }
+    { "title": "", "content": [] }
   ],
   "customSections": [
     { "title": "", "content": "" }
@@ -172,7 +176,7 @@ export class CloudflareAiResumeEnhancer implements AiResumeEnhancer {
           { role: 'user', content: buildUserPrompt(document) },
         ],
         temperature: 0.1,
-        max_tokens: 2500,
+        max_tokens: 4000,
         response_format: { type: 'json_object' },
       }),
       signal: AbortSignal.timeout(this.timeoutMs),
@@ -269,7 +273,7 @@ export class OpenAiCompatibleResumeEnhancer implements AiResumeEnhancer {
           { role: 'user', content: buildUserPrompt(document) },
         ],
         temperature: 0.1,
-        max_tokens: 2500,
+        max_tokens: 4000,
         response_format: { type: 'json_object' },
       }),
       signal: AbortSignal.timeout(this.timeoutMs),

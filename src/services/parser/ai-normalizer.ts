@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import {
   CanonicalSectionType,
+  DocumentLine,
   ParsedAdditionalInfoItem,
   ParsedCertification,
   ParsedCustomSection,
@@ -15,8 +16,10 @@ import {
   ParseResumeResponse,
   SectionParseReport,
 } from '../../types/parser.types';
-import { SKILL_TO_CATEGORY_MAP } from './dictionaries';
+import { ACTION_VERBS, SKILL_TO_CATEGORY_MAP } from './dictionaries';
+import { matchHeadingToSectionType } from './section-classifier';
 import { parseSingleDate } from './utils/date.utils';
+import { stripBullet } from './utils/text-similarity.utils';
 
 const DEFAULT_SECTION_TITLES: Record<CanonicalSectionType, string> = {
   summary: 'Professional Summary',
@@ -49,12 +52,145 @@ function asStringArray(val: unknown): string[] {
   return val.map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean);
 }
 
+const MAX_ACHIEVEMENT_LEN = 500;
+const ABBREV_DOT_REGEX = /\b(e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|Sr|Jr|Prof|Inc|Ltd)\./gi;
+
+function splitSentencesSafely(text: string): string[] {
+  const placeholder = '\u0000';
+  const protectedText = text.replace(ABBREV_DOT_REGEX, (_match, abbr: string) => `${abbr}${placeholder}`);
+  return protectedText
+    .split(/(?<=[.!?])\s+(?=[A-Z])/)
+    .map((s) => s.replace(new RegExp(placeholder, 'g'), '.').trim())
+    .filter(Boolean);
+}
+
+function startsWithActionVerb(text: string): boolean {
+  const firstWord = (text.trim().split(/[\s,;:]+/)[0] || '')
+    .toLowerCase()
+    .replace(/[^a-z-]/g, '');
+  return ACTION_VERBS.has(firstWord);
+}
+
+/**
+ * Clean achievement bullets and split any string where an LLM merged multiple bullets into one element
+ * (even when the merged string is under 500 characters).
+ */
+function normalizeAchievements(val: unknown): string[] {
+  const rawList = Array.isArray(val)
+    ? asStringArray(val)
+    : typeof val === 'string' && val.trim()
+      ? [val.trim()]
+      : [];
+
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (item: string) => {
+    const cleaned = item.trim();
+    if (!cleaned) return;
+    const capped =
+      cleaned.length > MAX_ACHIEVEMENT_LEN
+        ? `${cleaned.slice(0, MAX_ACHIEVEMENT_LEN - 3)}...`
+        : cleaned;
+    const key = capped.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(capped);
+  };
+
+  for (const item of rawList) {
+    // Split on newlines or embedded bullet glyphs first
+    const lineParts = item
+      .split(/\r?\n|\s*[•▪▸►●]\s*/)
+      .map((s) => s.replace(/^[\-–—*•▪▸►●]\s*/, '').trim())
+      .filter(Boolean);
+
+    for (const part of lineParts) {
+      const sentences = splitSentencesSafely(part);
+      const actionVerbCount = sentences.filter(startsWithActionVerb).length;
+      const shouldSplit =
+        sentences.length > 1 &&
+        (part.length > MAX_ACHIEVEMENT_LEN ||
+          sentences.length >= 3 ||
+          actionVerbCount >= 2);
+
+      if (shouldSplit) {
+        for (const s of sentences) {
+          pushUnique(s);
+        }
+      } else {
+        pushUnique(part);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Detect when an LLM mistakenly put action-verb bullet points into "description"
+ * (Role Summary / Project Description) instead of "achievements", and move them to the front of achievements.
+ */
+function extractMisplacedDescriptionBullets(
+  description: string,
+  achievements: string[],
+  documentLines: DocumentLine[]
+): { description: string; achievements: string[] } {
+  const trimmed = description.trim();
+  if (!trimmed) return { description: '', achievements };
+
+  const normalizeSnippet = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+  const descSnippet = normalizeSnippet(trimmed).slice(0, 40);
+  const matchesDocumentBulletLine =
+    descSnippet.length >= 12 &&
+    documentLines.some((line) => {
+      if (!line.isBullet) return false;
+      const lineSnippet = normalizeSnippet(stripBullet(line.text));
+      return (
+        lineSnippet.length >= 12 &&
+        (lineSnippet.startsWith(descSnippet.slice(0, 28)) ||
+          descSnippet.startsWith(lineSnippet.slice(0, 28)))
+      );
+    });
+
+  const descParts = trimmed
+    .split(/\r?\n|\s*[•▪▸►●]\s*/)
+    .flatMap((chunk) => splitSentencesSafely(chunk.replace(/^[\-–—*•▪▸►●]\s*/, '').trim()))
+    .filter(Boolean);
+
+  const verbStartCount = descParts.filter(startsWithActionVerb).length;
+  const allActionVerbBullets =
+    achievements.length > 0 && descParts.length > 0 && verbStartCount === descParts.length;
+  const multiActionVerbDump =
+    achievements.length === 0 && descParts.length >= 2 && verbStartCount >= 2;
+
+  if (matchesDocumentBulletLine || allActionVerbBullets || multiActionVerbDump) {
+    const promoted = normalizeAchievements(trimmed);
+    const merged = normalizeAchievements([...promoted, ...achievements]);
+    return { description: '', achievements: merged };
+  }
+
+  return { description: trimmed, achievements };
+}
+
 function normalizeUrl(val: unknown): string | undefined {
   const s = asString(val);
   if (!s) return undefined;
-  if (/^https?:\/\//i.test(s)) return s;
-  if (/^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}/.test(s)) return `https://${s}`;
-  return undefined;
+  const candidate = /^https?:\/\//i.test(s)
+    ? s
+    : /^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}/.test(s)
+      ? `https://${s}`
+      : '';
+  if (!candidate) return undefined;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? candidate : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function normalizeDate(val: unknown): string {
@@ -81,6 +217,40 @@ function autoCategorizeSkill(name: string, providedCategory: string): string {
   }
   const lower = name.toLowerCase();
   return SKILL_TO_CATEGORY_MAP.get(lower) || providedCategory || 'General';
+}
+
+function isProgrammingSkillToken(raw: string, extractedSkillNames: Set<string>): boolean {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return false;
+  if (extractedSkillNames.has(cleaned) || SKILL_TO_CATEGORY_MAP.has(cleaned)) return true;
+  // Strip parenthetical version/details like "JavaScript (ES6+)" -> "javascript"
+  const base = cleaned.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  if (!base) return false;
+  return extractedSkillNames.has(base) || SKILL_TO_CATEGORY_MAP.has(base);
+}
+
+function isDuplicateCustomSection(
+  title: string,
+  content: string,
+  populated: Record<Exclude<CanonicalSectionType, 'custom'>, boolean>,
+  skills: ParsedSkill[]
+): boolean {
+  // 1. Heading matches an already-populated canonical section (e.g., "CORE TECHNICAL SKILLS" -> skills)
+  const headingMatch = matchHeadingToSectionType(title);
+  if (headingMatch.type && headingMatch.type !== 'custom' && populated[headingMatch.type]) {
+    return true;
+  }
+
+  // 2. Content heavily duplicates already-extracted skills (e.g., LLM dumped the Skills block verbatim into customSections)
+  if (skills.length >= 3) {
+    const contentLower = content.toLowerCase();
+    const matchedSkills = skills.filter((s) => contentLower.includes(s.name.toLowerCase())).length;
+    if (matchedSkills / skills.length >= 0.5) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -166,6 +336,12 @@ export function normalizeAndMergeAiResult(
     .map((item) => {
       const endRaw = asString(item.endDate);
       const isCurrent = Boolean(item.current) || /^(?:present|current|now|ongoing)$/i.test(endRaw);
+      const normalizedAch = normalizeAchievements(item.achievements || item.highlights);
+      const { description, achievements } = extractMisplacedDescriptionBullets(
+        asString(item.description),
+        normalizedAch,
+        document.lines
+      );
       return {
         id: `exp_${nanoid(8)}`,
         jobTitle: asString(item.jobTitle || item.position || item.role),
@@ -174,8 +350,8 @@ export function normalizeAndMergeAiResult(
         startDate: normalizeDate(item.startDate),
         endDate: isCurrent ? undefined : normalizeDate(endRaw) || undefined,
         current: isCurrent,
-        description: asString(item.description),
-        achievements: asStringArray(item.achievements || item.highlights),
+        description,
+        achievements,
       };
     })
     .filter((e) => Boolean(e.jobTitle || e.company || e.description || e.achievements.length));
@@ -231,17 +407,23 @@ export function normalizeAndMergeAiResult(
       const isCurrent = Boolean(item.current) || /^(?:present|current|now|ongoing)$/i.test(endRaw);
       const url = normalizeUrl(item.url || item.liveUrl);
       const githubUrl = normalizeUrl(item.githubUrl || item.github);
+      const normalizedAch = normalizeAchievements(item.achievements || item.highlights);
+      const { description, achievements } = extractMisplacedDescriptionBullets(
+        asString(item.description),
+        normalizedAch,
+        document.lines
+      );
       return {
         id: `proj_${nanoid(8)}`,
         name: asString(item.name || item.title),
-        description: asString(item.description),
+        description,
         techStack: asStringArray(item.techStack || item.technologies),
         startDate: normalizeDate(item.startDate),
         endDate: isCurrent ? undefined : normalizeDate(endRaw) || undefined,
         current: isCurrent,
         ...(url ? { url } : {}),
         ...(githubUrl ? { githubUrl } : {}),
-        achievements: asStringArray(item.achievements || item.highlights),
+        achievements,
       };
     })
     .filter((p) => Boolean(p.name || p.description || p.achievements.length));
@@ -275,12 +457,30 @@ export function normalizeAndMergeAiResult(
     Array.isArray(aiRaw.additionalInfo) ? aiRaw.additionalInfo : []
   )
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((item) => ({
-      id: `add_${nanoid(8)}`,
-      title: asString(item.title) || 'Additional Information',
-      content: asStringArray(item.content),
-    }))
+    .map((item) => {
+      const title = asString(item.title) || 'Additional Information';
+      let contentItems = asStringArray(item.content);
+      // Guard against LLMs placing programming languages (e.g., TypeScript, JavaScript) into Additional Info -> Languages
+      if (/^(?:(?:spoken|programming)\s+)?languages?$/i.test(title)) {
+        contentItems = contentItems.filter((entry) => !isProgrammingSkillToken(entry, seenSkills));
+      }
+      return {
+        id: `add_${nanoid(8)}`,
+        title,
+        content: contentItems,
+      };
+    })
     .filter((a) => a.content.length > 0);
+
+  const populatedCanonical: Record<Exclude<CanonicalSectionType, 'custom'>, boolean> = {
+    summary: Boolean(summary),
+    skills: skills.length > 0,
+    experience: experience.length > 0,
+    projects: projects.length > 0,
+    education: education.length > 0,
+    certifications: certifications.length > 0,
+    'additional-info': additionalInfo.length > 0,
+  };
 
   const customSections: ParsedCustomSection[] = (
     Array.isArray(aiRaw.customSections) ? aiRaw.customSections : []
@@ -292,7 +492,7 @@ export function normalizeAndMergeAiResult(
       content: asString(item.content),
       order: DEFAULT_SECTION_ORDER_PRIORITY.custom + idx,
     }))
-    .filter((c) => Boolean(c.content));
+    .filter((c) => Boolean(c.content) && !isDuplicateCustomSection(c.title, c.content, populatedCanonical, skills));
 
   // Anti-hallucination sanity check: reject if AI returned nothing meaningful while Phase 1 had data
   const aiPopulatedSections =

@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import { DocumentLine, ParsedWorkExperience } from '../../../types/parser.types';
 import {
+  ACTION_VERBS,
   COMMON_COUNTRIES_AND_CITIES,
   COMPANY_INDICATORS,
   JOB_TITLE_KEYWORDS,
@@ -235,8 +236,30 @@ function parseEntryBody(bodyLines: DocumentLine[]): {
     }
   }
 
-  // If no bullets existed but there are multiple short action lines, keep description concise
-  const description = descriptionParts.join(' ').replace(/\s+/g, ' ').trim();
+  // Handle vector-bulleted PDFs where bullet glyphs are drawn as graphics (isBullet === false for all lines):
+  // If no bullets were detected, check whether descriptionParts is actually a list of action-verb bullet sentences.
+  let description = descriptionParts.join(' ').replace(/\s+/g, ' ').trim();
+  if (achievements.length === 0 && description) {
+    const sentences = description
+      .split(/(?<=[.!?])\s+(?=[A-Z])/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const isActionStart = (s: string) => {
+      const first = (s.split(/[\s,;:]+/)[0] || '').toLowerCase().replace(/[^a-z-]/g, '');
+      return ACTION_VERBS.has(first);
+    };
+    const actionCount = sentences.filter(isActionStart).length;
+    if (sentences.length >= 2 && actionCount >= 2) {
+      const firstActionIdx = sentences.findIndex(isActionStart);
+      if (firstActionIdx > 0) {
+        description = sentences.slice(0, firstActionIdx).join(' ');
+        achievements.push(...sentences.slice(firstActionIdx));
+      } else {
+        description = '';
+        achievements.push(...sentences);
+      }
+    }
+  }
   return { description, achievements };
 }
 
