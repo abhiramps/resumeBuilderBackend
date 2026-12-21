@@ -33,8 +33,8 @@ const experienceSchema = Joi.object({
   endDate: Joi.string().optional().allow(''),
   current: Joi.boolean().optional(),
   description: Joi.string().optional().allow('').max(2000),
-  highlights: Joi.array().items(Joi.string().allow('').max(500)).optional(),
-  achievements: Joi.array().items(Joi.string().allow('').max(500)).optional(),
+  highlights: Joi.array().items(Joi.string().allow('').max(1000)).optional(),
+  achievements: Joi.array().items(Joi.string().allow('').max(1000)).optional(),
 }).unknown(true);
 
 const educationSchema = Joi.object({
@@ -76,7 +76,7 @@ const projectSchema = Joi.object({
   description: Joi.string().optional().allow('').max(2000),
   technologies: Joi.array().items(Joi.string().allow('').max(100)).optional(),
   techStack: Joi.array().items(Joi.string().allow('').max(100)).optional(),
-  achievements: Joi.array().items(Joi.string().allow('').max(500)).optional(),
+  achievements: Joi.array().items(Joi.string().allow('').max(1000)).optional(),
   url: Joi.string().uri().optional().allow(''),
   liveUrl: Joi.string().uri().optional().allow(''),
   github: Joi.string().uri().optional().allow(''),

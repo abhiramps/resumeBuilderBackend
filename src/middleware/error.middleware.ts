@@ -55,9 +55,9 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
   if (err instanceof AppError) {
     // Log application errors at appropriate level
     if (err.statusCode >= 500) {
-      logger.error('Application error', { error: err.message, ...errorContext });
+      logger.error('Application error', { error: err.message, code: err.code, ...errorContext });
     } else {
-      logger.warn('Client error', { error: err.message, ...errorContext });
+      logger.warn('Client error', { error: err.message, code: err.code, ...errorContext });
     }
 
     return res.status(err.statusCode).json({

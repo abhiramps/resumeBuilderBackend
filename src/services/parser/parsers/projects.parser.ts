@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { DocumentLine, ParsedProject } from '../../../types/parser.types';
-import { SKILL_TO_CATEGORY_MAP } from '../dictionaries';
+import { ACTION_VERBS, SKILL_TO_CATEGORY_MAP } from '../dictionaries';
 import { extractDateRange, extractSingleDate, stripDateSpan } from '../utils/date.utils';
 import { stripBullet } from '../utils/text-similarity.utils';
 
@@ -167,13 +167,45 @@ export function parseProjectsSection(lines: DocumentLine[]): {
       }
     }
 
+    // Handle vector-bulleted PDFs where bullet glyphs are drawn as graphics (isBullet === false for all lines)
+    let description = descriptionParts.join(' ').replace(/\s+/g, ' ').trim();
+    if (achievements.length === 0 && description) {
+      const isActionStart = (s: string) => {
+        const first = (s.split(/[\s,;:]+/)[0] || '').toLowerCase().replace(/[^a-z-]/g, '');
+        return ACTION_VERBS.has(first);
+      };
+      // Preserve any short non-punctuated subtitle line(s) at the start (e.g. "Policy Information Management")
+      let splitIdx = 0;
+      while (
+        splitIdx < descriptionParts.length &&
+        !isActionStart(descriptionParts[splitIdx]) &&
+        !/[.!?]$/.test(descriptionParts[splitIdx]) &&
+        descriptionParts[splitIdx].split(/\s+/).length <= 8
+      ) {
+        splitIdx++;
+      }
+      const subtitleText = descriptionParts.slice(0, splitIdx).join(' ').trim();
+      const bodyText = descriptionParts.slice(splitIdx).join(' ').replace(/\s+/g, ' ').trim();
+      const sentences = bodyText
+        .split(/(?<=[.!?])\s+(?=[A-Z])/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const actionCount = sentences.filter(isActionStart).length;
+      if (sentences.length >= 2 && actionCount >= 2) {
+        const firstActionIdx = sentences.findIndex(isActionStart);
+        const leadingDesc = [subtitleText, ...sentences.slice(0, firstActionIdx)].filter(Boolean).join(' ');
+        description = leadingDesc;
+        achievements.push(...sentences.slice(firstActionIdx));
+      }
+    }
+
     name = name.replace(/[:|–—-]+$/, '').trim();
-    if (!name && descriptionParts.length === 0 && achievements.length === 0) continue;
+    if (!name && !description && achievements.length === 0) continue;
 
     projects.push({
       id: `proj_${nanoid(8)}`,
       name: name || 'Project',
-      description: descriptionParts.join(' ').replace(/\s+/g, ' ').trim(),
+      description,
       techStack: Array.from(techStack),
       startDate,
       endDate,
