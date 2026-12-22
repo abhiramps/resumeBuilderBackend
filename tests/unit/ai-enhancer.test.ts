@@ -357,4 +357,281 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       );
     });
   });
+
+  describe('AI normalizer post-processing safeguards', () => {
+    it('strips programming languages from additionalInfo and drops duplicate CORE TECHNICAL SKILLS custom section', async () => {
+      const aiWithDuplicates = {
+        ...SAMPLE_AI_JSON,
+        skills: [
+          { name: 'React.js', category: 'Frontend' },
+          { name: 'Next.js', category: 'Frontend' },
+          { name: 'TypeScript', category: 'Languages' },
+          { name: 'JavaScript (ES6+)', category: 'Languages' },
+          { name: 'Node.js', category: 'Backend' },
+        ],
+        additionalInfo: [
+          { title: 'Languages', content: ['TypeScript', 'JavaScript (ES6+)'] },
+        ],
+        customSections: [
+          {
+            title: 'CORE TECHNICAL SKILLS',
+            content:
+              'Frontend: React.js, Next.js\nBackend: Node.js\nLanguages: TypeScript, JavaScript (ES6+)',
+          },
+          {
+            title: 'Security Clearance',
+            content: 'Active Secret Clearance (2024)',
+          },
+        ],
+      };
+
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: { response: JSON.stringify(aiWithDuplicates) },
+        }),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: {},
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+      const result = await service.parseExtractedDocument(
+        makeMinimalDoc('Messy resume'),
+        'pdf',
+        'hormese.pdf',
+        { forceAi: true, userId: 'user-dedupe-1' }
+      );
+
+      // Programming languages must NOT appear in Additional Information
+      expect(result.content.additionalInfo).toEqual([]);
+      expect(result.content.sectionOrder.find((s) => s.type === 'additional-info')).toBeUndefined();
+
+      // Duplicate CORE TECHNICAL SKILLS custom section must be dropped, while genuine custom section stays
+      expect(result.content.customSections).toHaveLength(1);
+      expect(result.content.customSections[0].title).toBe('Security Clearance');
+    });
+
+    it('preserves real spoken languages in additionalInfo while filtering out programming languages', async () => {
+      const aiWithMixedLanguages = {
+        ...SAMPLE_AI_JSON,
+        additionalInfo: [
+          { title: 'Languages', content: ['English (Fluent)', 'TypeScript', 'Malayalam (Native)'] },
+        ],
+      };
+
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: { response: JSON.stringify(aiWithMixedLanguages) },
+        }),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: {},
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+      const result = await service.parseExtractedDocument(
+        makeMinimalDoc('Messy resume'),
+        'pdf',
+        'hormese.pdf',
+        { forceAi: true, userId: 'user-dedupe-2' }
+      );
+
+      expect(result.content.additionalInfo).toHaveLength(1);
+      expect(result.content.additionalInfo[0].content).toEqual([
+        'English (Fluent)',
+        'Malayalam (Native)',
+      ]);
+    });
+
+    it('splits merged mega-bullet strings in experience and project achievements so import validation passes', async () => {
+      const mergedBullets = [
+        'Developed and maintained responsive, cross-device web applications using React.js and Redux Toolkit, serving as the primary front-end engineer across production releases.',
+        'Developed and maintained scalable backend APIs and server-side functionality using Node.js and Express.js, supporting seamless integration with React.js front-end applications.',
+        'Built a library of 10+ reusable React components adopted across multiple projects, reducing duplicate code and cutting new-feature development time by an estimated 70-80%.',
+        'Wrote unit and integration tests with Jest and React Testing Library, increasing component test coverage to 80% and reducing production defects.',
+      ].join(' ');
+
+      expect(mergedBullets.length).toBeGreaterThan(500);
+
+      const aiWithMergedBullets = {
+        ...SAMPLE_AI_JSON,
+        experience: [
+          {
+            ...SAMPLE_AI_JSON.experience[0],
+            description: '',
+            achievements: [mergedBullets],
+          },
+        ],
+        projects: [
+          {
+            ...SAMPLE_AI_JSON.projects[0],
+            achievements: [mergedBullets],
+          },
+        ],
+      };
+
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: { response: JSON.stringify(aiWithMergedBullets) },
+        }),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: {},
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+      const result = await service.parseExtractedDocument(
+        makeMinimalDoc('Messy resume'),
+        'pdf',
+        'hormese.pdf',
+        { forceAi: true, userId: 'user-split-bullets' }
+      );
+
+      expect(result.content.experience[0].achievements).toHaveLength(4);
+      expect(result.content.projects[0].achievements).toHaveLength(4);
+      for (const b of result.content.experience[0].achievements) {
+        expect(b.length).toBeLessThanOrEqual(500);
+      }
+    });
+
+    it('moves misplaced action-verb bullets out of description and splits merged project bullets under 500 chars', async () => {
+      const clientManagerMerged =
+        'Implemented reusable, CSS-in-JS-styled components and unit-tested services to ensure UI consistency and reduce regression bugs. Associated with the client team for optimised solutions and design patterns throughout the project assignment. Used React latest updates and hooks for better performance and avoiding memory leaks across the application.';
+      const dashboardMerged =
+        'Partnered with cross-functional teams to uphold quality standards through the full development lifecycle. Managed application state using React hooks (useState, useEffect, useContext) and Redux in a Next.js application. Converted UI/UX designs from Figma into pixel-perfect, responsive web pages. Implemented form validation, error handling, and loading states to improve user experience. Collaborated with backend developers to integrate APIs and resolve data-related issues.';
+
+      // Both merged strings are under 500 chars — must still split cleanly!
+      expect(clientManagerMerged.length).toBeLessThan(500);
+      expect(dashboardMerged.length).toBeLessThan(500);
+
+      const aiWithMisplacedDescAndShortMerged = {
+        ...SAMPLE_AI_JSON,
+        experience: [
+          {
+            jobTitle: 'Senior React Developer',
+            company: 'Aspire Systems',
+            location: 'Bengaluru, India',
+            startDate: '2021-06',
+            current: true,
+            description:
+              'Developed and maintained responsive, cross-device web applications using React.js and Redux Toolkit. Developed and maintained scalable backend APIs and server-side functionality using Node.js and Express.js.',
+            achievements: [
+              'Built a library of 10+ reusable React components adopted across multiple projects.',
+              'Wrote unit and integration tests with Jest and React Testing Library.',
+            ],
+          },
+        ],
+        projects: [
+          {
+            name: 'Client Manager - Insurance Client Portal',
+            description:
+              'Built a client-facing portal in React and Redux enabling insurance customers to search and view policy details.',
+            techStack: ['React', 'Redux'],
+            achievements: [clientManagerMerged],
+          },
+          {
+            name: 'Activity Capture Dashboard',
+            description: 'Policy Information Management',
+            techStack: ['React.js', 'Next.js', 'Redux'],
+            achievements: [dashboardMerged],
+          },
+          {
+            name: 'Migration Initiative',
+            description: 'Enterprise policy management platform.',
+            techStack: ['Node.js'],
+            achievements: ['Led migration to microservices. Resulted in 40% lower latency.'],
+          },
+        ],
+      };
+
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: { response: JSON.stringify(aiWithMisplacedDescAndShortMerged) },
+        }),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: {},
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+      const result = await service.parseExtractedDocument(
+        makeMinimalDoc('Messy resume'),
+        'pdf',
+        'hormese.pdf',
+        { forceAi: true, userId: 'user-bullets-desc' }
+      );
+
+      // Experience: 2 action-verb sentences moved out of description -> total 4 separate bullets, description empty
+      expect(result.content.experience[0].description).toBe('');
+      expect(result.content.experience[0].achievements).toHaveLength(4);
+      expect(result.content.experience[0].achievements[0]).toMatch(/^Developed and maintained responsive/);
+      expect(result.content.experience[0].achievements[1]).toMatch(/^Developed and maintained scalable/);
+
+      // Project 1: 1 action-verb sentence moved out of description + 3 merged bullets split -> 4 bullets, description empty
+      expect(result.content.projects[0].description).toBe('');
+      expect(result.content.projects[0].achievements).toHaveLength(4);
+      expect(result.content.projects[0].achievements[0]).toMatch(/^Built a client-facing portal/);
+      expect(result.content.projects[0].achievements[1]).toMatch(/^Implemented reusable/);
+      expect(result.content.projects[0].achievements[2]).toMatch(/^Associated with the client team/);
+      expect(result.content.projects[0].achievements[3]).toMatch(/^Used React latest updates/);
+
+      // Project 2: genuine non-verb subtitle stays in description + 5 merged bullets split cleanly
+      expect(result.content.projects[1].description).toBe('Policy Information Management');
+      expect(result.content.projects[1].achievements).toHaveLength(5);
+
+      // Project 3: genuine noun-phrase description stays, and 2-sentence bullet with non-verb 2nd sentence is NOT falsely split
+      expect(result.content.projects[2].description).toBe('Enterprise policy management platform.');
+      expect(result.content.projects[2].achievements).toEqual([
+        'Led migration to microservices. Resulted in 40% lower latency.',
+      ]);
+    });
+  });
 });

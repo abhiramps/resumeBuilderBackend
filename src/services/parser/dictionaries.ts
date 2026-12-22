@@ -118,6 +118,8 @@ export const SECTION_HEADING_ALIASES: Record<CanonicalSectionType, string[]> = {
   skills: [
     'skills',
     'technical skills',
+    'core technical skills',
+    'key technical skills',
     'core skills',
     'key skills',
     'hard skills',
@@ -457,15 +459,19 @@ export const CERTIFICATION_ISSUERS = [
 
 /** Strong action verbs commonly starting resume experience bullets */
 export const ACTION_VERBS = new Set<string>([
-  'achieved', 'architected', 'automated', 'built', 'collaborated', 'coordinated', 'created',
-  'decreased', 'delivered', 'deployed', 'designed', 'developed', 'directed', 'drove',
-  'engineered', 'enhanced', 'established', 'executed', 'expanded', 'facilitated', 'founded',
-  'generated', 'grew', 'headed', 'implemented', 'improved', 'increased', 'initiated',
-  'integrated', 'launched', 'led', 'maintained', 'managed', 'mentored', 'migrated',
-  'modernized', 'negotiated', 'operated', 'optimized', 'orchestrated', 'organized', 'oversaw',
-  'partnered', 'pioneered', 'planned', 'produced', 'published', 're-architected', 'reduced',
-  'refactored', 'redesigned', 'resolved', 'revamped', 'scaled', 'shipped', 'spearheaded',
-  'streamlined', 'supervised', 'supported', 'tested', 'trained', 'transformed', 'upgraded',
+  'achieved', 'architected', 'assisted', 'associated', 'authored', 'automated', 'built',
+  'collaborated', 'configured', 'contributed', 'converted', 'coordinated', 'created',
+  'debugged', 'decreased', 'delivered', 'deployed', 'designed', 'developed', 'directed',
+  'documented', 'drove', 'engineered', 'enhanced', 'ensured', 'established', 'estimated',
+  'executed', 'expanded', 'facilitated', 'fixed', 'founded', 'generated', 'grew', 'handled',
+  'headed', 'identified', 'implemented', 'improved', 'increased', 'initiated', 'integrated',
+  'launched', 'led', 'maintained', 'managed', 'mentored', 'migrated', 'modernized',
+  'monitored', 'negotiated', 'operated', 'optimized', 'orchestrated', 'organized', 'oversaw',
+  'participated', 'partnered', 'performed', 'pioneered', 'planned', 'prepared', 'produced',
+  'published', 're-architected', 'reduced', 'refactored', 'redesigned', 'resolved',
+  'revamped', 'reviewed', 'scaled', 'shipped', 'spearheaded', 'streamlined', 'styled',
+  'supervised', 'supported', 'tested', 'trained', 'transformed', 'troubleshot', 'upgraded',
+  'used', 'utilized', 'validated', 'worked', 'wrote',
 ]);
 
 /** US states & Canadian provinces + common country names for location recognition */
