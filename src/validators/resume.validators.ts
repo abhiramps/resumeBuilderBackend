@@ -205,3 +205,45 @@ export const importResumeSchema = Joi.object({
     content: contentUpdateSchema.required(),
   }).optional(),
 }).or('content', 'resume');
+
+const atsText = (max: number) => Joi.string().allow('').max(max);
+
+const atsItemSchema = Joi.object({
+  id: Joi.string().required().max(100),
+  heading: atsText(300).optional(),
+  subheading: atsText(300).optional(),
+  dates: atsText(100).optional(),
+  description: atsText(4000).optional(),
+  bullets: Joi.array().items(atsText(1500)).max(40).optional(),
+  tags: Joi.array().items(atsText(100)).max(120).optional(),
+});
+
+export const atsAnalyzeSchema = Joi.object({
+  resumeId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).optional(),
+  jobDescription: atsText(8000).optional(),
+  ruleScore: Joi.number().min(0).max(100).optional(),
+  resume: Joi.object({
+    personalInfo: Joi.object({
+      fullName: atsText(255).optional(),
+      title: atsText(255).optional(),
+      email: atsText(255).optional(),
+      phone: atsText(60).optional(),
+      location: atsText(255).optional(),
+      linkedin: atsText(500).optional(),
+      github: atsText(500).optional(),
+      portfolio: atsText(500).optional(),
+      website: atsText(500).optional(),
+    }).required(),
+    sections: Joi.array()
+      .items(
+        Joi.object({
+          id: Joi.string().required().max(100),
+          type: Joi.string().required().max(50),
+          title: atsText(200).required(),
+          items: Joi.array().items(atsItemSchema).max(60).required(),
+        })
+      )
+      .max(30)
+      .required(),
+  }).required(),
+});
