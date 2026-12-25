@@ -181,6 +181,25 @@ functions:
           path: /resumes/parse
           method: POST
 
+  atsAnalyze:
+    handler: src/handlers/ats.handler
+    memorySize: 1024
+    timeout: 29
+    environment:
+      AI_IMPORT_PROVIDER: ${env:AI_IMPORT_PROVIDER, 'none'}
+      AI_IMPORT_MODEL: ${env:AI_IMPORT_MODEL, ''}
+      AI_IMPORT_BASE_URL: ${env:AI_IMPORT_BASE_URL, ''}
+      AI_IMPORT_API_KEY: ${env:AI_IMPORT_API_KEY, ''}
+      CF_ACCOUNT_ID: ${env:CF_ACCOUNT_ID, ''}
+      CF_API_TOKEN: ${env:CF_API_TOKEN, ''}
+      AI_ATS_MODEL: ${env:AI_ATS_MODEL, ''}
+      AI_ATS_TIMEOUT_MS: ${env:AI_ATS_TIMEOUT_MS, '22000'}
+      AI_ATS_FREE_QUOTA: ${env:AI_ATS_FREE_QUOTA, '5'}
+    events:
+      - httpApi:
+          path: /resumes/ats-analyze
+          method: POST
+
   keepAlive:
     handler: src/handlers/keepAlive.handler
     memorySize: 256
