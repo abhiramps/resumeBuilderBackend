@@ -193,7 +193,7 @@ functions:
       CF_ACCOUNT_ID: ${env:CF_ACCOUNT_ID, ''}
       CF_API_TOKEN: ${env:CF_API_TOKEN, ''}
       AI_ATS_MODEL: ${env:AI_ATS_MODEL, ''}
-      AI_ATS_TIMEOUT_MS: ${env:AI_ATS_TIMEOUT_MS, '22000'}
+      AI_ATS_TIMEOUT_MS: ${env:AI_ATS_TIMEOUT_MS, '24000'}
       AI_ATS_FREE_QUOTA: ${env:AI_ATS_FREE_QUOTA, '5'}
     events:
       - httpApi:

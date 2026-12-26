@@ -17,7 +17,7 @@ import { LlmJsonClient, createAtsLlmClient } from '../ai/llm-client';
 import { AiAtsQuotaService } from './ats-quota.service';
 import { ATS_SYSTEM_PROMPT, buildAtsUserPrompt, serializeResumeForPrompt } from './ats-prompt';
 
-const MAX_SUGGESTIONS = 10;
+const MAX_SUGGESTIONS = 8;
 const MAX_REWRITE_CHARS = 600;
 const RULE_WEIGHT = 0.4;
 const AI_WEIGHT = 0.6;
@@ -395,7 +395,7 @@ export class AtsAnalyzerService {
       aiRaw = await llm.completeJson({
         system: ATS_SYSTEM_PROMPT,
         user: userPrompt,
-        maxTokens: 3200,
+        maxTokens: 2000,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -405,14 +405,24 @@ export class AtsAnalyzerService {
           aiRaw = await llm.completeJson({
             system: ATS_SYSTEM_PROMPT,
             user: `${userPrompt}\n\nIMPORTANT: your previous reply was not valid JSON. Reply with ONLY the JSON object.`,
-            maxTokens: 3200,
+            maxTokens: 2000,
           });
         } catch (retryErr) {
-          logger.warn('ATS AI retry failed', { provider: llm.provider, error: String(retryErr) });
+          logger.warn('ATS AI retry failed', {
+            provider: llm.provider,
+            model: llm.model,
+            elapsedMs: Date.now() - started,
+            error: String(retryErr),
+          });
           throw new AppError(503, 'AI analysis failed. Please try again.', 'AI_UNAVAILABLE');
         }
       } else {
-        logger.warn('ATS AI call failed', { provider: llm.provider, error: message });
+        logger.warn('ATS AI call failed', {
+          provider: llm.provider,
+          model: llm.model,
+          elapsedMs: Date.now() - started,
+          error: message,
+        });
         throw new AppError(503, 'AI analysis failed. Please try again.', 'AI_UNAVAILABLE');
       }
     }

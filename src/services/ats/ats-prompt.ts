@@ -14,9 +14,9 @@ STRICT RULES:
 3. Every suggestion that rewrites existing text MUST reference a real target using the ids shown in the resume (sectionId, itemId, field, bulletIndex) and copy the original text EXACTLY into "original". If the advice is general (not tied to one line), omit "target", "original" and "rewrite".
 4. "field" is one of: "summary" (the summary section text, itemId "summary"), "description" (an item's description paragraph), "bullet" (one bullet; bulletIndex is the number shown as [bN]).
 5. Prefer strong action verbs, quantified outcomes, concise bullets (8-28 words), and keywords that real recruiters search for. Keep the candidate's meaning and tense.
-6. Return at most 10 suggestions, ordered by importance. Be specific, never generic filler.
+6. Return 4 to 6 high-impact suggestions, ordered by importance. Keep each "detail" to one concise sentence. Be specific, never generic filler.
 7. Scores are integers 0-100. Be honest and calibrated: an average resume is 55-70; above 85 is rare.
-8. Output ONLY one valid JSON object, no markdown.
+8. Output ONLY one valid, compact minified JSON object (no markdown, no pretty-printing, no extra whitespace).
 
 OUTPUT JSON SCHEMA:
 {
@@ -25,7 +25,7 @@ OUTPUT JSON SCHEMA:
   "categories": [
     { "id": "impact|clarity|relevance|keywords|structure", "score": 0, "summary": "one sentence" }
   ],
-  "strengths": ["short strength"],
+  "strengths": ["2-3 short strengths"],
   "suggestions": [
     {
       "priority": "high|medium|low",
@@ -42,7 +42,7 @@ OUTPUT JSON SCHEMA:
     { "keyword": "canonical term", "aliases": ["synonym or abbreviation"], "importance": "high|medium|low", "hint": "where/how to add it truthfully" }
   ]
 }
-Include "jobKeywords" ONLY when a job description is provided (max 25 distinct skills, tools, technologies, certifications, and domain terms; no generic words).`;
+Include "jobKeywords" ONLY when a job description is provided (max 18 distinct skills, tools, technologies, certifications, and domain terms; no generic words; keep "hint" to <=10 words).`;
 
 function line(parts: Array<string | undefined>): string {
   return parts.filter((p) => p && p.trim()).join(' | ');

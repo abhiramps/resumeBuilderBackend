@@ -17,7 +17,7 @@ export interface LlmJsonClient {
 }
 
 const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
-const DEFAULT_TIMEOUT_MS = 22_000;
+const DEFAULT_TIMEOUT_MS = 24_000;
 
 function getAtsTimeoutMs(): number {
   const parsed = parseInt(process.env.AI_ATS_TIMEOUT_MS || '', 10);
