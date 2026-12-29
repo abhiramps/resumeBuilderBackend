@@ -192,6 +192,7 @@ export const parseResumeSchema = Joi.object({
   contentBase64: Joi.string().optional().max(7_200_000),
   rawText: Joi.string().optional().max(500_000),
   forceAi: Joi.boolean().optional(),
+  skipAi: Joi.boolean().optional(),
 }).or('contentBase64', 'rawText');
 
 export const importResumeSchema = Joi.object({
@@ -219,7 +220,9 @@ const atsItemSchema = Joi.object({
 });
 
 export const atsAnalyzeSchema = Joi.object({
-  resumeId: Joi.string().guid({ version: ['uuidv4', 'uuidv5'] }).optional(),
+  resumeId: Joi.string()
+    .guid({ version: ['uuidv4', 'uuidv5'] })
+    .optional(),
   jobDescription: atsText(8000).optional(),
   ruleScore: Joi.number().min(0).max(100).optional(),
   resume: Joi.object({

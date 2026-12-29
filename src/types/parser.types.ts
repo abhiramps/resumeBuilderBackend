@@ -191,6 +191,8 @@ export interface AiQuotaInfo {
   remaining: number; // -1 means unlimited
 }
 
+export type AiFallbackReason = 'quota_exceeded' | 'ai_error';
+
 export interface ParseResumeMeta {
   fileName: string;
   fileType: SupportedImportFileType;
@@ -204,6 +206,7 @@ export interface ParseResumeMeta {
   aiAvailable?: boolean;
   aiProvider?: string;
   aiQuota?: AiQuotaInfo;
+  aiFallbackReason?: AiFallbackReason;
 }
 
 export interface ParseResumeResponse {
@@ -219,4 +222,5 @@ export interface ParseResumeInput {
   contentBase64?: string;
   rawText?: string;
   forceAi?: boolean;
+  skipAi?: boolean;
 }

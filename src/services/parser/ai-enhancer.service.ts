@@ -14,7 +14,7 @@ export interface AiResumeEnhancer {
 }
 
 const MAX_PROMPT_CHARS = 12_000;
-const DEFAULT_TIMEOUT_MS = 12_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_CF_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 
 const SYSTEM_PROMPT = `You are a strict, accurate resume-to-JSON extraction engine.
@@ -140,12 +140,7 @@ export class CloudflareAiResumeEnhancer implements AiResumeEnhancer {
   private readonly model: string;
   private readonly timeoutMs: number;
 
-  constructor(opts: {
-    accountId: string;
-    apiToken: string;
-    model?: string;
-    timeoutMs?: number;
-  }) {
+  constructor(opts: { accountId: string; apiToken: string; model?: string; timeoutMs?: number }) {
     this.accountId = opts.accountId;
     this.apiToken = opts.apiToken;
     this.model = opts.model || DEFAULT_CF_MODEL;
@@ -184,9 +179,7 @@ export class CloudflareAiResumeEnhancer implements AiResumeEnhancer {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      throw new Error(
-        `Cloudflare Workers AI HTTP ${response.status}: ${errText.slice(0, 200)}`
-      );
+      throw new Error(`Cloudflare Workers AI HTTP ${response.status}: ${errText.slice(0, 200)}`);
     }
 
     const payload = (await response.json()) as {
@@ -203,8 +196,7 @@ export class CloudflareAiResumeEnhancer implements AiResumeEnhancer {
       throw new Error(`Cloudflare Workers AI failed: ${msg}`);
     }
 
-    const rawResponse =
-      payload.result?.response ?? payload.result?.choices?.[0]?.message?.content;
+    const rawResponse = payload.result?.response ?? payload.result?.choices?.[0]?.message?.content;
 
     const aiJson =
       rawResponse && typeof rawResponse === 'object'
@@ -232,12 +224,7 @@ export class OpenAiCompatibleResumeEnhancer implements AiResumeEnhancer {
   private readonly model: string;
   private readonly timeoutMs: number;
 
-  constructor(opts: {
-    baseUrl: string;
-    apiKey?: string;
-    model: string;
-    timeoutMs?: number;
-  }) {
+  constructor(opts: { baseUrl: string; apiKey?: string; model: string; timeoutMs?: number }) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
     this.apiKey = opts.apiKey || '';
     this.model = opts.model;
@@ -281,9 +268,7 @@ export class OpenAiCompatibleResumeEnhancer implements AiResumeEnhancer {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      throw new Error(
-        `OpenAI-compatible AI HTTP ${response.status}: ${errText.slice(0, 200)}`
-      );
+      throw new Error(`OpenAI-compatible AI HTTP ${response.status}: ${errText.slice(0, 200)}`);
     }
 
     const payload = (await response.json()) as {

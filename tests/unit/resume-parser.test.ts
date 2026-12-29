@@ -14,10 +14,7 @@ import { extractTextDocument } from '../../src/services/parser/extractors/txt.ex
 import { ResumeParserService } from '../../src/services/parser/resume-parser.service';
 import { DocumentLine, ParsedDocument } from '../../src/types/parser.types';
 
-function makeLine(
-  text: string,
-  overrides: Partial<DocumentLine> = {}
-): DocumentLine {
+function makeLine(text: string, overrides: Partial<DocumentLine> = {}): DocumentLine {
   return {
     text,
     items: [],
@@ -40,7 +37,13 @@ function makeLine(
 }
 
 describe('Deterministic Resume Parser Engine', () => {
-  const parserService = new ResumeParserService();
+  const noopEnhancer = {
+    provider: 'none' as const,
+    isEnabled: () => false,
+    enhance: async (_doc: ParsedDocument, det: Awaited<ReturnType<ResumeParserService['parse']>>) =>
+      det,
+  };
+  const parserService = new ResumeParserService(noopEnhancer);
 
   describe('Date normalization utilities', () => {
     it('normalizes Month Year - Present ranges to YYYY-MM and current=true', () => {
@@ -254,7 +257,9 @@ Spoke at JSConf India 2024 on serverless performance optimization and zero-downt
       const langs = result.content.additionalInfo.find((a) =>
         a.title.toLowerCase().includes('language')
       );
-      expect(langs?.content).toEqual(expect.arrayContaining(['English (Fluent)', 'Hindi (Native)']));
+      expect(langs?.content).toEqual(
+        expect.arrayContaining(['English (Fluent)', 'Hindi (Native)'])
+      );
 
       // Zero data loss: unrecognized section preserved as custom/additional
       const allPreservedText =
@@ -334,16 +339,68 @@ Spoke at JSConf India 2024 on serverless performance optimization and zero-downt
           makeLine('• React.Js JavaScript Agile Methodology', {
             isBullet: true,
             items: [
-              { text: '•', x: 38, y: 600, width: 5, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
-              { text: 'React.Js', x: 51, y: 600, width: 40, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
-              { text: 'JavaScript', x: 200, y: 600, width: 50, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
-              { text: 'Agile Methodology', x: 380, y: 600, width: 85, height: 10, fontSize: 10, fontName: '', isBold: false, isItalic: false, isAllCaps: false, page: 2 },
+              {
+                text: '•',
+                x: 38,
+                y: 600,
+                width: 5,
+                height: 10,
+                fontSize: 10,
+                fontName: '',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 2,
+              },
+              {
+                text: 'React.Js',
+                x: 51,
+                y: 600,
+                width: 40,
+                height: 10,
+                fontSize: 10,
+                fontName: '',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 2,
+              },
+              {
+                text: 'JavaScript',
+                x: 200,
+                y: 600,
+                width: 50,
+                height: 10,
+                fontSize: 10,
+                fontName: '',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 2,
+              },
+              {
+                text: 'Agile Methodology',
+                x: 380,
+                y: 600,
+                width: 85,
+                height: 10,
+                fontSize: 10,
+                fontName: '',
+                isBold: false,
+                isItalic: false,
+                isAllCaps: false,
+                page: 2,
+              },
             ],
           }),
         ],
       };
 
-      const result = await parserService.parseExtractedDocument(doc, 'pdf', 'HormeseAspire_frontend.pdf');
+      const result = await parserService.parseExtractedDocument(
+        doc,
+        'pdf',
+        'HormeseAspire_frontend.pdf'
+      );
 
       expect(result.content.personalInfo.fullName).toBe('Hormese Johnson');
       expect(result.content.personalInfo.phone).toBe('(+91) 8078041997');
@@ -396,18 +453,12 @@ Lead Product Manager | CloudCo | Jan 2021 - Present
         layoutType: 'two-column',
         isScannedPdf: false,
         rawText: 'Elena Rostova\nStaff Data Scientist\nelena@rostova.ai | LinkedIn | GitHub',
-        hyperlinks: [
-          'https://www.linkedin.com/in/elena-rostova',
-          'https://github.com/erostova',
-        ],
+        hyperlinks: ['https://www.linkedin.com/in/elena-rostova', 'https://github.com/erostova'],
         lines: [
           makeLine('Elena Rostova', { maxFontSize: 22, isBold: true }),
           makeLine('Staff Data Scientist', { maxFontSize: 13 }),
           makeLine('elena@rostova.ai | LinkedIn | GitHub', {
-            links: [
-              'https://www.linkedin.com/in/elena-rostova',
-              'https://github.com/erostova',
-            ],
+            links: ['https://www.linkedin.com/in/elena-rostova', 'https://github.com/erostova'],
           }),
           makeLine('SKILLS', { maxFontSize: 13, isBold: true, isAllCaps: true, gapAbove: 14 }),
           makeLine('Python, PyTorch, SQL, Snowflake, Airflow'),
