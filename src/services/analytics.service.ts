@@ -35,6 +35,8 @@ export class AnalyticsService {
       tierGroups,
       recentUsers,
       recentResumes,
+      activeSubscriptions,
+      revenue30dGroups,
     ] = await Promise.all([
       prisma.user.count({ where: { deletedAt: null } }),
       prisma.user.count({ where: { deletedAt: null, lastLoginAt: { gte: sevenDaysAgo } } }),
@@ -88,7 +90,24 @@ export class AnalyticsService {
           },
         },
       }),
+      prisma.subscription.count({
+        where: { status: { in: ['active', 'trialing'] } },
+      }),
+      prisma.payment.groupBy({
+        by: ['currency'],
+        where: {
+          status: { in: ['succeeded', 'partially_refunded'] },
+          createdAt: { gte: thirtyDaysAgo },
+        },
+        _sum: { amount: true, refundedAmount: true },
+      }),
     ]);
+
+    const revenue30dByCurrency: Record<string, number> = {};
+    for (const row of revenue30dGroups) {
+      const net = Math.max(0, Number(row._sum.amount || 0) - Number(row._sum.refundedAmount || 0));
+      revenue30dByCurrency[row.currency] = Number(net.toFixed(2));
+    }
 
     return {
       kpis: {
@@ -103,6 +122,8 @@ export class AnalyticsService {
         totalExports: resumeAgg._sum.exportCount || 0,
         totalViews: resumeAgg._sum.viewCount || 0,
         paidUsers,
+        activeSubscriptions,
+        revenue30dByCurrency,
       },
       tierDistribution: tierGroups.map((g) => ({
         tier: g.subscriptionTier,

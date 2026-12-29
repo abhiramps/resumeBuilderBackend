@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { AiQuotaInfo } from '../../types/parser.types';
 import { logger } from '../../utils/logger';
+import { resolveEffectiveTier } from '../billing/entitlement.service';
 
 const DEFAULT_FREE_ATS_QUOTA = 5;
 const DEFAULT_PRO_ATS_QUOTA = 50;
@@ -53,12 +54,18 @@ export class AiAtsQuotaService {
     try {
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { subscriptionTier: true, role: true, preferences: true },
+        select: {
+          subscriptionTier: true,
+          subscriptionStatus: true,
+          subscriptionExpiresAt: true,
+          role: true,
+          preferences: true,
+        },
       });
       if (!user) return fallback();
 
       const { count: used } = readUsage(user.preferences);
-      const tier = (user.subscriptionTier || 'free').toLowerCase();
+      const tier = resolveEffectiveTier(user);
 
       if (user.role === 'admin' || user.role === 'super_admin' || tier === 'enterprise') {
         return { used, limit: -1, remaining: -1 };

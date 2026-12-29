@@ -17,6 +17,12 @@ import {
   updatePlanSchema,
   updateSettingSchema,
 } from '../validators/admin.validators';
+import {
+  adminCancelSubscriptionSchema,
+  adminRefundSchema,
+  adminSyncPlanGatewaySchema,
+  adminUpdateGatewaysSchema,
+} from '../validators/billing.validators';
 import { TemplateService } from '../services/template.service';
 import { AnalyticsRange, AnalyticsService } from '../services/analytics.service';
 import { AdminUserService } from '../services/admin-user.service';
@@ -24,6 +30,9 @@ import { AdminResumeService } from '../services/admin-resume.service';
 import { SettingsService } from '../services/settings.service';
 import { PlanService } from '../services/plan.service';
 import { auditService } from '../services/audit.service';
+import { gatewayConfigService } from '../services/billing/gateway-config.service';
+import { adminBillingService } from '../services/billing/admin-billing.service';
+import { BadRequestError } from '../utils/errors';
 import { createApp, mountRouter } from '../utils/create-app';
 
 const app = createApp();
@@ -602,6 +611,254 @@ router.put('/plans/:id', validateRequest(updatePlanSchema), async (req: AuthRequ
     });
 
     res.json({ plan: after });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  '/plans/:id/sync-gateway',
+  validateRequest(adminSyncPlanGatewaySchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const result = await adminBillingService.syncPlanWithGateway(req.params.id, req.body);
+
+      if (result.created) {
+        await auditService.record({
+          adminId,
+          action: 'plan.gateway_sync',
+          entityType: 'plan',
+          entityId: req.params.id,
+          afterData: result,
+          req,
+        });
+      }
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==================== BILLING & PAYMENT GATEWAYS CONTROL ====================
+
+router.get('/billing/overview', async (_req, res, next) => {
+  try {
+    const overview = await adminBillingService.getBillingOverview();
+    res.json(overview);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/billing/gateways/status', async (_req, res, next) => {
+  try {
+    const status = await gatewayConfigService.getAdminGatewayStatus();
+    res.json(status);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch(
+  '/billing/gateways',
+  validateRequest(adminUpdateGatewaysSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const { before, after } = await gatewayConfigService.updateGatewayControls(
+        req.body,
+        adminId
+      );
+
+      await auditService.record({
+        adminId,
+        action: 'billing.gateway_update',
+        entityType: 'billing_gateway',
+        entityId: null,
+        beforeData: before,
+        afterData: after,
+        req,
+      });
+
+      const status = await gatewayConfigService.getAdminGatewayStatus();
+      res.json(status);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post('/billing/gateways/:provider/test', async (req: AuthRequest, res, next) => {
+  try {
+    const { provider } = req.params;
+    if (provider !== 'stripe' && provider !== 'razorpay') {
+      throw new BadRequestError('Unsupported payment provider', 'INVALID_PROVIDER');
+    }
+    const result = await adminBillingService.testGatewayConnection(provider);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/billing/subscriptions', async (req, res, next) => {
+  try {
+    const result = await adminBillingService.listSubscriptions({
+      page: Number(req.query.page) || 1,
+      limit: Number(req.query.limit) || 20,
+      status: typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined,
+      provider:
+        typeof req.query.provider === 'string' && req.query.provider
+          ? req.query.provider
+          : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  '/billing/subscriptions/:id/cancel',
+  validateRequest(adminCancelSubscriptionSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const subscription = await adminBillingService.cancelSubscription(
+        req.params.id,
+        Boolean(req.body.immediate)
+      );
+
+      await auditService.record({
+        adminId,
+        action: 'billing.subscription_cancel',
+        entityType: 'subscription',
+        entityId: req.params.id,
+        afterData: { immediate: Boolean(req.body.immediate), status: subscription?.status },
+        req,
+      });
+
+      res.json({ subscription });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post('/billing/subscriptions/:id/sync', async (req: AuthRequest, res, next) => {
+  try {
+    const adminId = req.user!.id;
+    const subscription = await adminBillingService.syncSubscription(req.params.id);
+
+    await auditService.record({
+      adminId,
+      action: 'billing.subscription_sync',
+      entityType: 'subscription',
+      entityId: req.params.id,
+      afterData: { status: subscription?.status },
+      req,
+    });
+
+    res.json({ subscription });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/billing/payments', async (req, res, next) => {
+  try {
+    const result = await adminBillingService.listPayments({
+      page: Number(req.query.page) || 1,
+      limit: Number(req.query.limit) || 20,
+      status: typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined,
+      provider:
+        typeof req.query.provider === 'string' && req.query.provider
+          ? req.query.provider
+          : undefined,
+      currency:
+        typeof req.query.currency === 'string' && req.query.currency
+          ? req.query.currency
+          : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  '/billing/payments/:id/refund',
+  validateRequest(adminRefundSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const adminId = req.user!.id;
+      const result = await adminBillingService.refundPayment(req.params.id, req.body);
+
+      await auditService.record({
+        adminId,
+        action: 'billing.payment_refund',
+        entityType: 'payment',
+        entityId: req.params.id,
+        beforeData: {
+          status: result.before.status,
+          refundedAmount: result.before.refundedAmount,
+        },
+        afterData: {
+          status: result.after.status,
+          refundedAmount: result.after.refundedAmount,
+          refundId: result.refund.refundId,
+        },
+        req,
+      });
+
+      res.json({ payment: result.after, refund: result.refund });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.get('/billing/webhooks', async (req, res, next) => {
+  try {
+    const result = await adminBillingService.listWebhookEvents({
+      page: Number(req.query.page) || 1,
+      limit: Number(req.query.limit) || 25,
+      provider:
+        typeof req.query.provider === 'string' && req.query.provider
+          ? req.query.provider
+          : undefined,
+      status: typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined,
+      eventType:
+        typeof req.query.eventType === 'string' && req.query.eventType
+          ? req.query.eventType
+          : undefined,
+    });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/billing/webhooks/:id/retry', async (req: AuthRequest, res, next) => {
+  try {
+    const adminId = req.user!.id;
+    const event = await adminBillingService.retryWebhook(req.params.id);
+
+    await auditService.record({
+      adminId,
+      action: 'billing.webhook_retry',
+      entityType: 'webhook_event',
+      entityId: req.params.id,
+      afterData: { status: event.status, eventType: event.eventType },
+      req,
+    });
+
+    res.json({ event });
   } catch (error) {
     next(error);
   }
