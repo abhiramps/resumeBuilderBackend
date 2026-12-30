@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { resolveEffectiveTier } from '../services/billing/entitlement.service';
 
 const SUBSCRIPTION_LIMITS = {
   free: {
@@ -25,7 +26,10 @@ export const checkSubscriptionLimits = async (
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
+      role: true,
       subscriptionTier: true,
+      subscriptionStatus: true,
+      subscriptionExpiresAt: true,
       resumeCount: true,
     },
   });
@@ -34,7 +38,7 @@ export const checkSubscriptionLimits = async (
     throw new Error('User not found');
   }
 
-  const tier = user.subscriptionTier || 'free';
+  const tier = resolveEffectiveTier(user);
   const defaultLimits = SUBSCRIPTION_LIMITS[tier as keyof typeof SUBSCRIPTION_LIMITS];
   let limit: number = defaultLimits ? defaultLimits[limitType] : 0;
 

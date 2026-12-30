@@ -127,6 +127,17 @@ functions:
 
   templates:
     handler: src/handlers/templates.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
     events:
       - httpApi:
           path: /templates/{proxy+}
@@ -140,6 +151,17 @@ functions:
 
   admin:
     handler: src/handlers/admin.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
     events:
       - httpApi:
           path: /admin/{proxy+}
@@ -147,6 +169,48 @@ functions:
       - httpApi:
           path: /admin
           method: ANY
+
+  billing:
+    handler: src/handlers/billing.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
+    events:
+      - httpApi:
+          path: /billing/{proxy+}
+          method: ANY
+      - httpApi:
+          path: /billing
+          method: ANY
+
+  billingWebhooks:
+    handler: src/handlers/webhooks.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
+    events:
+      - httpApi:
+          path: /webhooks/stripe
+          method: POST
+      - httpApi:
+          path: /webhooks/razorpay
+          method: POST
 
   exportPdf:
     handler: src/handlers/export.handler

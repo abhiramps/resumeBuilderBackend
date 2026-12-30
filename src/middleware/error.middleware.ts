@@ -69,10 +69,22 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     });
   }
 
-  // Log unexpected errors with full stack trace
+  // Log unexpected errors (supports non-Error objects thrown by third-party SDKs like Razorpay)
+  const rawErr = err as unknown as {
+    message?: string;
+    stack?: string;
+    error?: { description?: string; message?: string };
+  };
+  const fallbackMessage =
+    rawErr?.message ||
+    rawErr?.error?.description ||
+    rawErr?.error?.message ||
+    'An unexpected error occurred';
+
   logger.error('Unexpected error', {
-    error: err.message,
-    stack: err.stack,
+    error: fallbackMessage,
+    stack: rawErr?.stack,
+    rawError: rawErr instanceof Error ? undefined : sanitizeForLog(rawErr),
     ...errorContext,
   });
 
@@ -80,7 +92,7 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     success: false,
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: isProductionEnv() ? 'An unexpected error occurred' : err.message,
+      message: isProductionEnv() ? 'An unexpected error occurred' : fallbackMessage,
     },
   });
 };

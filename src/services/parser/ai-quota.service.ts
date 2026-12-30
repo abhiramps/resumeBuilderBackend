@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { AiQuotaInfo } from '../../types/parser.types';
 import { logger } from '../../utils/logger';
+import { resolveEffectiveTier } from '../billing/entitlement.service';
 
 const DEFAULT_FREE_AI_IMPORT_QUOTA = 3;
 const DEFAULT_PRO_AI_IMPORT_QUOTA = 50;
@@ -36,6 +37,8 @@ export class AiImportQuotaService {
         where: { id: userId },
         select: {
           subscriptionTier: true,
+          subscriptionStatus: true,
+          subscriptionExpiresAt: true,
           role: true,
           preferences: true,
         },
@@ -55,7 +58,7 @@ export class AiImportQuotaService {
       const used = typeof usage.count === 'number' && usage.count >= 0 ? usage.count : 0;
 
       // Admins & enterprise users get unlimited AI parses
-      const tier = (user.subscriptionTier || 'free').toLowerCase();
+      const tier = resolveEffectiveTier(user);
       if (user.role === 'admin' || user.role === 'super_admin' || tier === 'enterprise') {
         return { used, limit: -1, remaining: -1 };
       }

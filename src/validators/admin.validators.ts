@@ -39,6 +39,16 @@ export const bulkUpdateSettingsSchema = Joi.object({
     .required(),
 });
 
+const regionalPricingSchema = Joi.object()
+  .pattern(
+    Joi.string().trim().length(3).uppercase(),
+    Joi.object({
+      monthly: Joi.number().min(0).max(10000000).required(),
+      yearly: Joi.number().min(0).max(100000000).required(),
+    })
+  )
+  .default({});
+
 export const createPlanSchema = Joi.object({
   slug: Joi.string()
     .pattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
@@ -50,6 +60,7 @@ export const createPlanSchema = Joi.object({
   priceMonthly: Joi.number().min(0).max(100000).required(),
   priceYearly: Joi.number().min(0).max(1000000).required(),
   currency: Joi.string().trim().length(3).default('USD'),
+  regionalPricing: regionalPricingSchema.optional(),
   features: Joi.array().items(Joi.string().trim().max(150)).default([]),
   limits: Joi.object().unknown(true).default({}),
   providerIds: Joi.object({
@@ -70,6 +81,7 @@ export const updatePlanSchema = Joi.object({
   priceMonthly: Joi.number().min(0).max(100000).optional(),
   priceYearly: Joi.number().min(0).max(1000000).optional(),
   currency: Joi.string().trim().length(3).optional(),
+  regionalPricing: regionalPricingSchema.optional(),
   features: Joi.array().items(Joi.string().trim().max(150)).optional(),
   limits: Joi.object().unknown(true).optional(),
   providerIds: Joi.object({

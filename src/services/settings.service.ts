@@ -1,10 +1,16 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma';
 import { NotFoundError } from '../utils/errors';
+import {
+  deriveActivePaymentProvider,
+  evictGatewayConfigCache,
+  gatewayConfigService,
+} from './billing/gateway-config.service';
 
 export class SettingsService {
   /**
-   * Return public system settings (as a key-value map) and active subscription plans
+   * Return public system settings (as a key-value map), active subscription plans,
+   * and sanitized public billing gateway availability.
    */
   async getPublicConfig() {
     const [settingsRows, plans] = await Promise.all([
@@ -23,6 +29,7 @@ export class SettingsService {
           priceMonthly: true,
           priceYearly: true,
           currency: true,
+          regionalPricing: true,
           features: true,
           limits: true,
           sortOrder: true,
@@ -35,8 +42,11 @@ export class SettingsService {
       settings[row.key] = row.value;
     }
 
+    const billing = gatewayConfigService.buildPublicBillingConfigFromRows(settingsRows);
+
     return {
       settings,
+      billing,
       plans: plans.map((p) => ({
         ...p,
         priceMonthly: Number(p.priceMonthly),
@@ -71,6 +81,11 @@ export class SettingsService {
       },
     });
 
+    if (existing.category === 'billing') {
+      evictGatewayConfigCache();
+      await this.syncDerivedActiveProvider(adminId);
+    }
+
     return { before: existing, after: updated };
   }
 
@@ -102,9 +117,32 @@ export class SettingsService {
       )
     );
 
+    if (existingRows.some((r) => r.category === 'billing')) {
+      evictGatewayConfigCache();
+      await this.syncDerivedActiveProvider(adminId);
+    }
+
     return {
       before: existingRows,
       after: updatedRows,
     };
+  }
+
+  private async syncDerivedActiveProvider(adminId: string) {
+    try {
+      const snap = await gatewayConfigService.getSettings(true);
+      const derived = deriveActivePaymentProvider(
+        snap.billingEnabled,
+        snap.stripeEnabled,
+        snap.razorpayEnabled
+      );
+      await prisma.systemSetting.updateMany({
+        where: { key: 'active_payment_provider' },
+        data: { value: derived as Prisma.InputJsonValue, updatedBy: adminId },
+      });
+      evictGatewayConfigCache();
+    } catch {
+      // Best-effort sync
+    }
   }
 }

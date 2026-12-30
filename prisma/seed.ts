@@ -402,6 +402,14 @@ const DEFAULT_SETTINGS = [
     isPublic: false,
   },
   {
+    key: 'free_max_ai_ats_checks',
+    value: 5,
+    category: 'limits',
+    label: 'Free Tier Monthly AI ATS Checks',
+    description: 'Maximum AI ATS analyses per month for free-tier users (-1 for unlimited).',
+    isPublic: false,
+  },
+  {
     key: 'max_versions_per_resume',
     value: 20,
     category: 'limits',
@@ -438,7 +446,39 @@ const DEFAULT_SETTINGS = [
     value: 'none',
     category: 'billing',
     label: 'Active Payment Provider',
-    description: 'Active gateway for future billing: none, stripe, razorpay, or both.',
+    description: 'Derived active gateway routing: none, stripe, razorpay, or both.',
+    isPublic: true,
+  },
+  {
+    key: 'stripe_enabled',
+    value: false,
+    category: 'billing',
+    label: 'Enable Stripe Gateway',
+    description: 'Turn Stripe checkout and global card billing ON or OFF independently.',
+    isPublic: true,
+  },
+  {
+    key: 'razorpay_enabled',
+    value: false,
+    category: 'billing',
+    label: 'Enable Razorpay Gateway',
+    description: 'Turn Razorpay checkout and India/INR UPI & card billing ON or OFF independently.',
+    isPublic: true,
+  },
+  {
+    key: 'payment_mode',
+    value: 'test',
+    category: 'billing',
+    label: 'Payment Gateway Mode',
+    description: 'Select test (sandbox) or live credentials resolved from server environment variables.',
+    isPublic: true,
+  },
+  {
+    key: 'default_payment_provider',
+    value: 'stripe',
+    category: 'billing',
+    label: 'Default Payment Gateway',
+    description: 'Pre-selected checkout gateway when both Stripe and Razorpay are enabled.',
     isPublic: true,
   },
   {
@@ -457,6 +497,30 @@ const DEFAULT_SETTINGS = [
     description: 'Master switch to show pricing and checkout flows to users.',
     isPublic: true,
   },
+  {
+    key: 'billing_trial_days',
+    value: 0,
+    category: 'billing',
+    label: 'Subscription Trial Days',
+    description: 'Optional free trial period in days applied to new paid subscriptions (0 to disable).',
+    isPublic: true,
+  },
+  {
+    key: 'billing_cancel_at_period_end',
+    value: true,
+    category: 'billing',
+    label: 'Cancel Subscriptions at Period End',
+    description: 'When enabled, cancelled subscriptions remain active until the end of the current billing cycle.',
+    isPublic: false,
+  },
+  {
+    key: 'billing_allow_plan_switch',
+    value: true,
+    category: 'billing',
+    label: 'Allow Self-Service Plan Switching',
+    description: 'Allow subscribers to switch between monthly/yearly cycles or plans from their account.',
+    isPublic: true,
+  },
 ];
 
 const DEFAULT_PLANS = [
@@ -467,6 +531,10 @@ const DEFAULT_PLANS = [
     priceMonthly: new Prisma.Decimal(0),
     priceYearly: new Prisma.Decimal(0),
     currency: 'USD',
+    regionalPricing: {
+      USD: { monthly: 0, yearly: 0 },
+      INR: { monthly: 0, yearly: 0 },
+    },
     features: [
       'Up to 5 resumes',
       'All free ATS-optimized templates',
@@ -477,6 +545,7 @@ const DEFAULT_PLANS = [
       maxResumes: 5,
       maxExportsPerMonth: 10,
       aiImports: 3,
+      aiAtsChecks: 5,
       premiumTemplates: false,
     },
     providerIds: {},
@@ -490,16 +559,22 @@ const DEFAULT_PLANS = [
     priceMonthly: new Prisma.Decimal(9),
     priceYearly: new Prisma.Decimal(79),
     currency: 'USD',
+    regionalPricing: {
+      USD: { monthly: 9, yearly: 79 },
+      INR: { monthly: 499, yearly: 4499 },
+    },
     features: [
       'Unlimited resumes & version history',
       'Access to all Pro templates',
       'Unlimited PDF exports',
-      'Custom branding & priority support',
+      '50 AI imports & 50 AI ATS checks / month',
+      'Priority support',
     ],
     limits: {
       maxResumes: -1,
       maxExportsPerMonth: -1,
       aiImports: 50,
+      aiAtsChecks: 50,
       premiumTemplates: true,
     },
     providerIds: {
@@ -564,6 +639,7 @@ async function main() {
       },
       create: {
         ...plan,
+        regionalPricing: plan.regionalPricing as Prisma.InputJsonValue,
         features: plan.features as Prisma.InputJsonValue,
         limits: plan.limits as Prisma.InputJsonValue,
         providerIds: plan.providerIds as Prisma.InputJsonValue,

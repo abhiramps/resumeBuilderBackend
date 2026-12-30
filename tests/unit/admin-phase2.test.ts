@@ -34,6 +34,12 @@ jest.mock('../../src/utils/prisma', () => ({
       updateMany: jest.fn(),
       delete: jest.fn(),
     },
+    subscription: {
+      count: jest.fn(),
+    },
+    payment: {
+      groupBy: jest.fn(),
+    },
     adminAuditLog: {
       create: jest.fn(),
     },
@@ -118,6 +124,10 @@ describe('Admin Phase 2 Handler (Analytics & Templates CMS)', () => {
     ]);
     (prisma.user.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.resume.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.subscription.count as jest.Mock).mockResolvedValue(2);
+    (prisma.payment.groupBy as jest.Mock).mockResolvedValue([
+      { currency: 'USD', _sum: { amount: '18.00', refundedAmount: null } },
+    ]);
 
     const res = await request(app)
       .get('/admin/analytics/overview')
