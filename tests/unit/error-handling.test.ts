@@ -16,6 +16,7 @@ jest.mock('../../src/utils/prisma', () => ({
 import { prisma } from '../../src/utils/prisma';
 import { errorHandler } from '../../src/middleware/error.middleware';
 import { validateRequest } from '../../src/middleware/validation.middleware';
+import { updateResumeSchema } from '../../src/validators/resume.validators';
 import { QuotaExceededError } from '../../src/utils/errors';
 import { assertCanCreateResume } from '../../src/utils/subscription-limits';
 import { entitlementService } from '../../src/services/billing/entitlement.service';
@@ -50,6 +51,10 @@ describe('Backend Error Handling & Quota Contract', () => {
         (_req, res) => res.json({ ok: true })
       );
 
+      app.put('/validate-resume', validateRequest(updateResumeSchema), (_req, res) =>
+        res.json({ ok: true })
+      );
+
       app.get('/quota', () => {
         throw new QuotaExceededError(403, 'Limit reached', 'RESUME_LIMIT_REACHED', {
           resource: 'resumes',
@@ -82,6 +87,54 @@ describe('Backend Error Handling & Quota Contract', () => {
       expect(Array.isArray(res.body.error.details?.fields)).toBe(true);
       expect(res.body.error.details.fields).toHaveLength(2);
       expect(res.body.error.details.fields[0].field).toBe('title');
+    });
+
+    it('returns human-readable LinkedIn URL error with field path when saving invalid URL', async () => {
+      const app = buildTestApp();
+      const res = await request(app)
+        .put('/validate-resume')
+        .send({
+          content: {
+            personalInfo: {
+              linkedin: 'linkedin.com',
+            },
+          },
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.message).toContain('LinkedIn URL');
+      expect(res.body.error.message).toContain('https://');
+      expect(res.body.error.message).not.toContain('Content.personalInfo.linkedin');
+      expect(res.body.error.details.fields).toEqual([
+        {
+          field: 'content.personalInfo.linkedin',
+          message: expect.stringContaining('LinkedIn URL must be a valid URL'),
+        },
+      ]);
+    });
+
+    it('returns all field errors and readable summary when multiple resume URLs are invalid', async () => {
+      const app = buildTestApp();
+      const res = await request(app)
+        .put('/validate-resume')
+        .send({
+          content: {
+            personalInfo: {
+              linkedin: 'linkedin.com',
+              github: 'github.com/user',
+            },
+          },
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      expect(res.body.error.message).toContain('LinkedIn URL');
+      expect(res.body.error.message).toContain('1 more issue');
+      expect(res.body.error.details.fields).toHaveLength(2);
+      expect(res.body.error.details.fields[0].field).toBe('content.personalInfo.linkedin');
+      expect(res.body.error.details.fields[1].field).toBe('content.personalInfo.github');
     });
 
     it('emits structured details on QuotaExceededError', async () => {

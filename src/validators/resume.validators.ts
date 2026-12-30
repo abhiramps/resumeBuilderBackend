@@ -1,26 +1,61 @@
 import Joi from 'joi';
 
+const uriField = (
+  label: string,
+  options: { allowEmpty?: boolean; example?: string } = {}
+) => {
+  const { allowEmpty = true, example } = options;
+  const uriMessage = example
+    ? `${label} must be a valid URL starting with http:// or https:// (e.g. ${example})`
+    : `${label} must be a valid URL starting with http:// or https://`;
+
+  let schema = Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional();
+
+  if (allowEmpty) {
+    schema = schema.allow('');
+  }
+
+  return schema.label(label).messages({
+    'string.uri': uriMessage,
+    'string.uriCustomScheme': uriMessage,
+  });
+};
+
 const personalInfoSchema = Joi.object({
-  fullName: Joi.string().required().max(255),
-  email: Joi.string().email().required(),
-  phone: Joi.string().optional().max(50),
-  location: Joi.string().optional().max(255),
-  website: Joi.string().uri().optional(),
-  linkedin: Joi.string().uri().optional(),
-  github: Joi.string().uri().optional(),
+  fullName: Joi.string().required().max(255).label('Full name'),
+  email: Joi.string()
+    .email()
+    .required()
+    .label('Email address')
+    .messages({ 'string.email': 'Email address must be a valid email' }),
+  phone: Joi.string().optional().max(50).label('Phone number'),
+  location: Joi.string().optional().max(255).label('Location'),
+  website: uriField('Website URL', { allowEmpty: false, example: 'https://example.com' }),
+  linkedin: uriField('LinkedIn URL', {
+    allowEmpty: false,
+    example: 'https://linkedin.com/in/yourprofile',
+  }),
+  github: uriField('GitHub URL', { allowEmpty: false, example: 'https://github.com/username' }),
 });
 
 // Relaxed schema for updates (allows empty/partial data)
 const personalInfoUpdateSchema = Joi.object({
-  fullName: Joi.string().optional().allow('').max(255),
-  title: Joi.string().optional().allow('').max(255),
-  email: Joi.string().email().optional().allow(''),
-  phone: Joi.string().optional().allow('').max(50),
-  location: Joi.string().optional().allow('').max(255),
-  website: Joi.string().uri().optional().allow(''),
-  linkedin: Joi.string().uri().optional().allow(''),
-  github: Joi.string().uri().optional().allow(''),
-  portfolio: Joi.string().uri().optional().allow(''),
+  fullName: Joi.string().optional().allow('').max(255).label('Full name'),
+  title: Joi.string().optional().allow('').max(255).label('Professional title'),
+  email: Joi.string()
+    .email()
+    .optional()
+    .allow('')
+    .label('Email address')
+    .messages({ 'string.email': 'Email address must be a valid email' }),
+  phone: Joi.string().optional().allow('').max(50).label('Phone number'),
+  location: Joi.string().optional().allow('').max(255).label('Location'),
+  website: uriField('Website URL', { example: 'https://example.com' }),
+  linkedin: uriField('LinkedIn URL', { example: 'https://linkedin.com/in/yourprofile' }),
+  github: uriField('GitHub URL', { example: 'https://github.com/username' }),
+  portfolio: uriField('Portfolio URL', { example: 'https://yourportfolio.com' }),
 });
 
 const experienceSchema = Joi.object({
@@ -65,22 +100,22 @@ const certificationSchema = Joi.object({
   issueDate: Joi.string().optional().allow(''),
   issuedDate: Joi.string().optional().allow(''),
   expiryDate: Joi.string().optional().allow(''),
-  credentialId: Joi.string().optional().allow('').max(255),
-  url: Joi.string().uri().optional().allow(''),
+  credentialId: Joi.string().optional().allow('').max(255).label('Credential ID'),
+  url: uriField('Credential URL', { example: 'https://credential.example.com' }),
 }).unknown(true);
 
 const projectSchema = Joi.object({
   id: Joi.string().optional(),
-  name: Joi.string().optional().allow('').max(255),
-  title: Joi.string().optional().allow('').max(255),
-  description: Joi.string().optional().allow('').max(2000),
+  name: Joi.string().optional().allow('').max(255).label('Project name'),
+  title: Joi.string().optional().allow('').max(255).label('Project title'),
+  description: Joi.string().optional().allow('').max(2000).label('Project description'),
   technologies: Joi.array().items(Joi.string().allow('').max(100)).optional(),
   techStack: Joi.array().items(Joi.string().allow('').max(100)).optional(),
   achievements: Joi.array().items(Joi.string().allow('').max(1000)).optional(),
-  url: Joi.string().uri().optional().allow(''),
-  liveUrl: Joi.string().uri().optional().allow(''),
-  github: Joi.string().uri().optional().allow(''),
-  githubUrl: Joi.string().uri().optional().allow(''),
+  url: uriField('Project URL', { example: 'https://your-project.com' }),
+  liveUrl: uriField('Project live URL', { example: 'https://your-project.com' }),
+  github: uriField('Project GitHub URL', { example: 'https://github.com/username/repo' }),
+  githubUrl: uriField('Project GitHub URL', { example: 'https://github.com/username/repo' }),
   startDate: Joi.string().optional().allow(''),
   endDate: Joi.string().optional().allow(''),
 }).unknown(true);
@@ -143,7 +178,7 @@ const additionalInfoSchema = Joi.object({
 
 const contentSchema = Joi.object({
   personalInfo: personalInfoSchema.optional(),
-  summary: Joi.string().optional().max(2000),
+  summary: Joi.string().optional().max(2000).label('Professional summary'),
   experience: Joi.array().items(experienceSchema).optional(),
   education: Joi.array().items(educationSchema).optional(),
   skills: Joi.array().items(skillSchema).optional(),
@@ -159,7 +194,7 @@ const contentSchema = Joi.object({
 // Relaxed content schema for updates
 const contentUpdateSchema = Joi.object({
   personalInfo: personalInfoUpdateSchema.optional(),
-  summary: Joi.string().optional().allow('').max(2000),
+  summary: Joi.string().optional().allow('').max(2000).label('Professional summary'),
   experience: Joi.array().items(experienceSchema).optional(),
   education: Joi.array().items(educationSchema).optional(),
   skills: Joi.array().items(skillSchema).optional(),
@@ -173,13 +208,13 @@ const contentUpdateSchema = Joi.object({
 });
 
 export const createResumeSchema = Joi.object({
-  title: Joi.string().required().min(1).max(255).trim(),
+  title: Joi.string().required().min(1).max(255).trim().label('Resume title'),
   templateId: Joi.string().optional().max(100),
   content: contentSchema.optional(),
 });
 
 export const updateResumeSchema = Joi.object({
-  title: Joi.string().optional().min(1).max(255).trim(),
+  title: Joi.string().optional().min(1).max(255).trim().label('Resume title'),
   templateId: Joi.string().optional().max(100),
   content: contentUpdateSchema.optional(),
   status: Joi.string().valid('draft', 'published').optional(),
