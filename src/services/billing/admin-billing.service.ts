@@ -409,6 +409,13 @@ export class AdminBillingService {
     );
 
     if (input.provider === 'stripe') {
+      if (input.action === 'create' && (currency !== preferredCurrency || amount <= 0)) {
+        throw new BadRequestError(
+          `Please set a positive ${preferredCurrency} ${input.billingCycle} price under Pricing and save the plan before auto-creating a Stripe ${preferredCurrency} price.`,
+          'REGIONAL_PRICE_REQUIRED'
+        );
+      }
+
       const result = await stripeProvider.validateOrCreatePrice({
         mode: settings.paymentMode,
         existingPriceId: providerIds[key],
@@ -432,9 +439,9 @@ export class AdminBillingService {
       return { ...result, field: key };
     }
 
-    if (input.action === 'create' && preferredCurrency === 'INR' && currency !== 'INR') {
+    if (input.action === 'create' && (currency !== preferredCurrency || amount <= 0)) {
       throw new BadRequestError(
-        `Please set an INR ${input.billingCycle} price under Regional Pricing and save the plan before auto-creating a Razorpay INR plan.`,
+        `Please set a positive ${preferredCurrency} ${input.billingCycle} price under Pricing and save the plan before auto-creating a Razorpay ${preferredCurrency} plan.`,
         'REGIONAL_PRICE_REQUIRED'
       );
     }
