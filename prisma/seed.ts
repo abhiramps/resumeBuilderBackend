@@ -397,8 +397,8 @@ const DEFAULT_SETTINGS = [
     key: 'free_max_ai_imports',
     value: 3,
     category: 'limits',
-    label: 'Free Tier AI Resume Imports',
-    description: 'Maximum AI-enhanced resume imports for free-tier users (-1 for unlimited).',
+    label: 'Free Tier Monthly AI Resume Imports',
+    description: 'Maximum AI-enhanced resume imports per month for free-tier users (-1 for unlimited).',
     isPublic: false,
   },
   {
@@ -538,8 +538,10 @@ const DEFAULT_PLANS = [
     features: [
       'Up to 5 resumes',
       'All free ATS-optimized templates',
-      'PDF export',
-      'Public share links',
+      '3 AI resume imports / month',
+      '5 AI ATS deep checks / month',
+      'Unlimited instant ATS formatting checks',
+      'PDF export & public share links',
     ],
     limits: {
       maxResumes: 5,
@@ -547,6 +549,7 @@ const DEFAULT_PLANS = [
       aiImports: 3,
       aiAtsChecks: 5,
       premiumTemplates: false,
+      isHighlighted: false,
     },
     providerIds: {},
     isActive: true,
@@ -555,7 +558,7 @@ const DEFAULT_PLANS = [
   {
     slug: 'pro',
     name: 'Pro',
-    description: 'Unlimited resumes, premium templates, and priority exports.',
+    description: 'Unlimited resumes, all Pro templates, and higher monthly AI quotas.',
     priceMonthly: new Prisma.Decimal(9),
     priceYearly: new Prisma.Decimal(79),
     currency: 'USD',
@@ -565,10 +568,11 @@ const DEFAULT_PLANS = [
     },
     features: [
       'Unlimited resumes & version history',
-      'Access to all Pro templates',
-      'Unlimited PDF exports',
-      '50 AI imports & 50 AI ATS checks / month',
-      'Priority support',
+      'All Free & Pro ATS-optimized templates',
+      '50 AI resume imports / month',
+      '50 AI ATS deep checks & JD match / month',
+      'Unlimited watermark-free PDF exports',
+      'Priority email support',
     ],
     limits: {
       maxResumes: -1,
@@ -576,6 +580,8 @@ const DEFAULT_PLANS = [
       aiImports: 50,
       aiAtsChecks: 50,
       premiumTemplates: true,
+      isHighlighted: true,
+      badgeText: 'Most Popular',
     },
     providerIds: {
       stripeMonthly: null,

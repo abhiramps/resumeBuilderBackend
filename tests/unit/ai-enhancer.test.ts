@@ -21,7 +21,10 @@ import {
   OpenAiCompatibleResumeEnhancer,
 } from '../../src/services/parser/ai-enhancer.service';
 import { extractJsonFromLlmText } from '../../src/services/parser/ai-normalizer';
-import { AiImportQuotaService } from '../../src/services/parser/ai-quota.service';
+import {
+  AiImportQuotaService,
+  currentImportPeriod,
+} from '../../src/services/parser/ai-quota.service';
 import { ResumeParserService } from '../../src/services/parser/resume-parser.service';
 import { ParsedDocument } from '../../src/types/parser.types';
 
@@ -224,7 +227,7 @@ describe('Phase 2: AI Resume Enhancer & Free-Tier Quota', () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 1 } },
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 1 } },
       });
       (prisma.user.update as jest.Mock).mockResolvedValue({});
 
@@ -366,7 +369,7 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 3 } },
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 3 } },
       });
 
       const enhancer = new CloudflareAiResumeEnhancer({
@@ -400,7 +403,7 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 1 } },
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 1 } },
       });
 
       const enhancer = new CloudflareAiResumeEnhancer({
