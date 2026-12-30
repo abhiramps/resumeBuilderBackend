@@ -31,5 +31,15 @@ export function mountRouter(app: Express, prefix: string, router: Router): void 
   // Dual mounting: handles both local/direct prefixed paths and API Gateway stripped paths
   app.use(prefix, router);
   app.use('/', router);
+  // JSON 404 fallback so unknown routes never return Express HTML error pages
+  app.use((_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: {
+        code: 'ROUTE_NOT_FOUND',
+        message: 'The requested endpoint does not exist.',
+      },
+    });
+  });
   app.use(errorHandler);
 }

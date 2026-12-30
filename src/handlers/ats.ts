@@ -7,13 +7,10 @@ import { errorHandler } from '../middleware/error.middleware';
 import { createApp } from '../utils/create-app';
 import { atsAnalyzeSchema } from '../validators/resume.validators';
 import { AtsAnalyzerService } from '../services/ats/ats-analyzer.service';
-import { AiAtsQuotaService } from '../services/ats/ats-quota.service';
-import { AppError } from '../utils/errors';
 
 // Resume payloads are small structured JSON (validated to well under 1 MB).
 const app = createApp({ jsonLimit: '1mb' });
 const analyzer = new AtsAnalyzerService();
-const quotaService = new AiAtsQuotaService();
 
 const handleAnalyze = async (
   req: AuthRequest,
@@ -24,14 +21,6 @@ const handleAnalyze = async (
     const result = await analyzer.analyze(req.body, req.user!.id);
     res.status(200).json({ data: result });
   } catch (error) {
-    if (error instanceof AppError && error.code === 'AI_QUOTA_EXCEEDED') {
-      const quota = await quotaService.getQuota(req.user?.id);
-      res.status(429).json({
-        success: false,
-        error: { code: error.code, message: error.message, details: { quota } },
-      });
-      return;
-    }
     next(error);
   }
 };

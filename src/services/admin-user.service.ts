@@ -134,12 +134,15 @@ export class AdminUserService {
         );
       }
       if (targetUserId === caller.id && updates.role !== 'super_admin') {
-        throw new BadRequestError('You cannot demote your own super_admin account');
+        throw new BadRequestError(
+          'You cannot demote your own super_admin account',
+          'SELF_DEMOTION_FORBIDDEN'
+        );
       }
     }
 
     if (updates.isActive === false && targetUserId === caller.id) {
-      throw new BadRequestError('You cannot suspend your own account');
+      throw new BadRequestError('You cannot suspend your own account', 'SELF_SUSPENSION_FORBIDDEN');
     }
 
     const data: Prisma.UserUpdateInput = {};

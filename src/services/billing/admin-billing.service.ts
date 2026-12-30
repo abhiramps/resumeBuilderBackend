@@ -294,7 +294,10 @@ export class AdminBillingService {
       });
     } else if (payment.provider === 'razorpay') {
       if (!payment.providerPaymentId) {
-        throw new BadRequestError('Payment is missing Razorpay payment ID');
+        throw new BadRequestError(
+          'Payment is missing Razorpay payment ID',
+          'PAYMENT_REFERENCE_MISSING'
+        );
       }
       refundResult = await razorpayProvider.refundPayment({
         mode: settings.paymentMode,
@@ -303,7 +306,10 @@ export class AdminBillingService {
         reason: input.reason,
       });
     } else {
-      throw new BadRequestError(`Manual refunds are not supported for provider "${payment.provider}"`);
+      throw new BadRequestError(
+        `Manual refunds are not supported for provider "${payment.provider}"`,
+        'REFUND_NOT_SUPPORTED'
+      );
     }
 
     const nextRefundedTotal = Number((alreadyRefunded + refundAmount).toFixed(2));

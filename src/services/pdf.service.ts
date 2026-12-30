@@ -1,6 +1,12 @@
 import puppeteer, { Browser } from 'puppeteer-core';
 
 import { logger } from '../utils/logger';
+import {
+  AppError,
+  GatewayTimeoutError,
+  InternalServerError,
+  ServiceUnavailableError,
+} from '../utils/errors';
 
 // Module-scope cache: persists across warm Lambda invocations.
 // Launching Chromium is ~1s; reusing it keeps subsequent exports fast.
@@ -22,7 +28,10 @@ async function launchBrowser(): Promise<Browser> {
     executablePath = await chromium.default.executablePath();
 
     if (!executablePath) {
-      throw new Error('Chromium executable path is undefined');
+      throw new ServiceUnavailableError(
+        'PDF export service is temporarily unavailable. Please try again later.',
+        'PDF_SERVICE_UNAVAILABLE'
+      );
     }
 
     args = [...chromium.default.args, '--disable-dev-shm-usage'];
@@ -127,9 +136,10 @@ export class PdfService {
         </html>
       `;
 
+      // Stay well below the 29s Lambda timeout so slow renders return clean JSON 504 instead of API Gateway timeout
       await page.setContent(fullHtml, {
         waitUntil: 'networkidle0',
-        timeout: 30000,
+        timeout: 22000,
       });
 
       await page.evaluate('document.fonts.ready');
@@ -145,7 +155,27 @@ export class PdfService {
       return Buffer.from(pdfBuffer);
     } catch (error) {
       logger.error('Error generating PDF', { error });
-      throw error;
+      if (error instanceof AppError) {
+        throw error;
+      }
+      const errName = error instanceof Error ? error.name : '';
+      const errMsg = error instanceof Error ? error.message : String(error);
+      if (errName === 'TimeoutError' || /timeout|timed out/i.test(errMsg)) {
+        throw new GatewayTimeoutError(
+          'PDF generation timed out. Please try again or use Print / Save as PDF.',
+          'PDF_GENERATION_TIMEOUT'
+        );
+      }
+      if (/ENOENT|executable|chromium|chrome/i.test(errMsg)) {
+        throw new ServiceUnavailableError(
+          'PDF export service is temporarily unavailable. Please use Print / Save as PDF or try again later.',
+          'PDF_SERVICE_UNAVAILABLE'
+        );
+      }
+      throw new InternalServerError(
+        'Failed to generate your PDF. Please try again or use Print / Save as PDF.',
+        'PDF_GENERATION_FAILED'
+      );
     } finally {
       // Close the page to free memory; keep the browser alive for the next invocation.
       await page.close().catch((err) => logger.warn('page.close failed', { err }));

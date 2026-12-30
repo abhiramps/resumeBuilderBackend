@@ -3,7 +3,7 @@ import { prisma } from '../utils/prisma';
 import { supabaseAdmin } from '../utils/supabase';
 import { evictToken } from '../middleware/auth.middleware';
 import { serializeBigInt } from '../utils/serialization';
-import { NotFoundError } from '../utils/errors';
+import { ForbiddenError, NotFoundError } from '../utils/errors';
 import { mapSupabaseAuthError } from './auth.service';
 
 export interface SafeProfileUpdate {
@@ -17,8 +17,12 @@ export class UserService {
       where: { id: userId },
     });
 
-    if (!user || !user.isActive) {
+    if (!user) {
       throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
+    }
+
+    if (user.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
     }
 
     return serializeBigInt(user);

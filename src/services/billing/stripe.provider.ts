@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { AppError, BadRequestError } from '../../utils/errors';
+import { logger } from '../../utils/logger';
 import {
   BillingCycle,
   GatewayConnectionTestResult,
@@ -72,13 +73,56 @@ export function mapStripeSubscriptionStatus(status: string): string {
   }
 }
 
+function throwStripeError(err: unknown, fallback: string): never {
+  if (err instanceof AppError) throw err;
+  const stripeErr = err as {
+    type?: string;
+    code?: string;
+    statusCode?: number;
+    message?: string;
+  };
+  logger.error('Stripe API error', {
+    type: stripeErr?.type,
+    code: stripeErr?.code,
+    statusCode: stripeErr?.statusCode,
+    message: stripeErr?.message,
+  });
+
+  if (stripeErr?.type === 'StripeCardError') {
+    throw new AppError(
+      402,
+      stripeErr.message || 'Your card was declined. Please try another payment method.',
+      'PAYMENT_DECLINED'
+    );
+  }
+  if (stripeErr?.type === 'StripeRateLimitError' || stripeErr?.statusCode === 429) {
+    throw new AppError(
+      429,
+      'Payment provider is busy. Please wait a moment and try again.',
+      'GATEWAY_RATE_LIMITED'
+    );
+  }
+  if (stripeErr?.type === 'StripeInvalidRequestError') {
+    throw new AppError(400, fallback, 'STRIPE_INVALID_REQUEST');
+  }
+  if (stripeErr?.type === 'StripeConnectionError') {
+    throw new AppError(
+      503,
+      'Unable to reach Stripe right now. Please try again in a moment.',
+      'STRIPE_UNAVAILABLE'
+    );
+  }
+  throw new AppError(502, fallback, 'STRIPE_API_ERROR');
+}
+
 export class StripeProvider {
   getClient(mode: PaymentMode): Stripe {
     const creds = resolveStripeCredentials(mode);
     if (!creds.secretKey || creds.modeMismatch) {
+      logger.error('Stripe credentials misconfigured', { mode, issues: creds.issues });
       throw new AppError(
         503,
-        creds.issues[0] || `Stripe is not configured for ${mode} mode.`,
+        'Stripe payments are temporarily unavailable. Please try again later.',
         'STRIPE_NOT_CONFIGURED'
       );
     }
@@ -141,14 +185,19 @@ export class StripeProvider {
     }
 
     const stripe = this.getClient(mode);
-    const customer = await stripe.customers.create({
-      email: user.email,
-      name: user.fullName || undefined,
-      metadata: {
-        userId: user.id,
-        mode,
-      },
-    });
+    let customer: Stripe.Customer;
+    try {
+      customer = await stripe.customers.create({
+        email: user.email,
+        name: user.fullName || undefined,
+        metadata: {
+          userId: user.id,
+          mode,
+        },
+      });
+    } catch (err) {
+      throwStripeError(err, 'Unable to initialize Stripe billing profile. Please try again.');
+    }
 
     await prisma.user.update({
       where: { id: user.id },
@@ -189,21 +238,26 @@ export class StripeProvider {
       subscriptionData.trial_period_days = params.trialDays;
     }
 
-    const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
-      customer: params.customerId,
-      client_reference_id: params.userId,
-      line_items: [{ price: params.priceId, quantity: 1 }],
-      allow_promotion_codes: true,
-      subscription_data: subscriptionData,
-      metadata: {
-        userId: params.userId,
-        planSlug: params.planSlug,
-        billingCycle: params.billingCycle,
-      },
-      success_url: params.successUrl,
-      cancel_url: params.cancelUrl,
-    });
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.create({
+        mode: 'subscription',
+        customer: params.customerId,
+        client_reference_id: params.userId,
+        line_items: [{ price: params.priceId, quantity: 1 }],
+        allow_promotion_codes: true,
+        subscription_data: subscriptionData,
+        metadata: {
+          userId: params.userId,
+          planSlug: params.planSlug,
+          billingCycle: params.billingCycle,
+        },
+        success_url: params.successUrl,
+        cancel_url: params.cancelUrl,
+      });
+    } catch (err) {
+      throwStripeError(err, 'Could not start Stripe checkout. Please try again.');
+    }
 
     if (!session.url) {
       throw new AppError(502, 'Stripe did not return a checkout URL', 'STRIPE_CHECKOUT_ERROR');
@@ -217,9 +271,13 @@ export class StripeProvider {
 
   async retrieveCheckoutSession(mode: PaymentMode, sessionId: string): Promise<Stripe.Checkout.Session> {
     const stripe = this.getClient(mode);
-    return stripe.checkout.sessions.retrieve(sessionId, {
-      expand: ['subscription', 'subscription.latest_invoice', 'subscription.latest_invoice.payments'],
-    });
+    try {
+      return await stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ['subscription', 'subscription.latest_invoice', 'subscription.latest_invoice.payments'],
+      });
+    } catch (err) {
+      throwStripeError(err, 'Could not verify your Stripe checkout session. Please try again.');
+    }
   }
 
   async createBillingPortalSession(
@@ -228,18 +286,29 @@ export class StripeProvider {
     returnUrl: string
   ): Promise<{ url: string }> {
     const stripe = this.getClient(mode);
-    const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
-      return_url: returnUrl,
-    });
-    return { url: session.url };
+    try {
+      const session = await stripe.billingPortal.sessions.create({
+        customer: customerId,
+        return_url: returnUrl,
+      });
+      return { url: session.url };
+    } catch (err) {
+      throwStripeError(
+        err,
+        'Unable to open the Stripe billing portal right now. Please try again later.'
+      );
+    }
   }
 
   async fetchSubscription(mode: PaymentMode, providerSubscriptionId: string): Promise<Stripe.Subscription> {
     const stripe = this.getClient(mode);
-    return stripe.subscriptions.retrieve(providerSubscriptionId, {
-      expand: ['latest_invoice', 'latest_invoice.payments'],
-    });
+    try {
+      return await stripe.subscriptions.retrieve(providerSubscriptionId, {
+        expand: ['latest_invoice', 'latest_invoice.payments'],
+      });
+    } catch (err) {
+      throwStripeError(err, 'Could not load subscription details from Stripe.');
+    }
   }
 
   async cancelSubscription(
@@ -248,12 +317,16 @@ export class StripeProvider {
     atPeriodEnd: boolean
   ): Promise<Stripe.Subscription> {
     const stripe = this.getClient(mode);
-    if (atPeriodEnd) {
-      return stripe.subscriptions.update(providerSubscriptionId, {
-        cancel_at_period_end: true,
-      });
+    try {
+      if (atPeriodEnd) {
+        return await stripe.subscriptions.update(providerSubscriptionId, {
+          cancel_at_period_end: true,
+        });
+      }
+      return await stripe.subscriptions.cancel(providerSubscriptionId);
+    } catch (err) {
+      throwStripeError(err, 'Could not cancel your Stripe subscription. Please try again.');
     }
-    return stripe.subscriptions.cancel(providerSubscriptionId);
   }
 
   async resumeSubscription(
@@ -261,9 +334,13 @@ export class StripeProvider {
     providerSubscriptionId: string
   ): Promise<Stripe.Subscription> {
     const stripe = this.getClient(mode);
-    return stripe.subscriptions.update(providerSubscriptionId, {
-      cancel_at_period_end: false,
-    });
+    try {
+      return await stripe.subscriptions.update(providerSubscriptionId, {
+        cancel_at_period_end: false,
+      });
+    } catch (err) {
+      throwStripeError(err, 'Could not resume your Stripe subscription. Please try again.');
+    }
   }
 
   async changeSubscriptionPlan(
@@ -273,21 +350,28 @@ export class StripeProvider {
     metadata: Record<string, string>
   ): Promise<Stripe.Subscription> {
     const stripe = this.getClient(mode);
-    const current = await stripe.subscriptions.retrieve(providerSubscriptionId);
-    const item = current.items.data[0];
-    if (!item) {
-      throw new BadRequestError('Subscription has no active line items to update');
-    }
+    try {
+      const current = await stripe.subscriptions.retrieve(providerSubscriptionId);
+      const item = current.items.data[0];
+      if (!item) {
+        throw new BadRequestError(
+          'Subscription has no active line items to update',
+          'SUBSCRIPTION_ITEM_MISSING'
+        );
+      }
 
-    return stripe.subscriptions.update(providerSubscriptionId, {
-      items: [{ id: item.id, price: newPriceId }],
-      proration_behavior: 'create_prorations',
-      cancel_at_period_end: false,
-      metadata: {
-        ...current.metadata,
-        ...metadata,
-      },
-    });
+      return await stripe.subscriptions.update(providerSubscriptionId, {
+        items: [{ id: item.id, price: newPriceId }],
+        proration_behavior: 'create_prorations',
+        cancel_at_period_end: false,
+        metadata: {
+          ...current.metadata,
+          ...metadata,
+        },
+      });
+    } catch (err) {
+      throwStripeError(err, 'Could not switch your Stripe subscription plan. Please try again.');
+    }
   }
 
   async resolveInvoicePaymentIds(
@@ -343,7 +427,10 @@ export class StripeProvider {
     } else if (piId) {
       createParams.payment_intent = piId;
     } else {
-      throw new BadRequestError('Payment does not have a Stripe PaymentIntent or Charge ID');
+      throw new BadRequestError(
+        'Payment does not have a Stripe PaymentIntent or Charge ID',
+        'PAYMENT_REFERENCE_MISSING'
+      );
     }
 
     if (params.amountMinorUnits !== undefined) {
@@ -353,7 +440,12 @@ export class StripeProvider {
       createParams.reason = params.reason;
     }
 
-    const refund = await stripe.refunds.create(createParams);
+    let refund: Stripe.Refund;
+    try {
+      refund = await stripe.refunds.create(createParams);
+    } catch (err) {
+      throwStripeError(err, 'Could not process the Stripe refund. Please try again.');
+    }
     return {
       refundId: refund.id,
       amount: refund.amount / 100,
@@ -396,7 +488,10 @@ export class StripeProvider {
     }
 
     if (params.amount <= 0) {
-      throw new BadRequestError('Cannot create a Stripe price with amount <= 0');
+      throw new BadRequestError(
+        'Cannot create a Stripe price with amount <= 0',
+        'INVALID_PLAN_AMOUNT'
+      );
     }
 
     const product = await stripe.products.create({

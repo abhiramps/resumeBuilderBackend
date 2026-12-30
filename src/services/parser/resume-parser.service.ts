@@ -15,7 +15,7 @@ import {
   SectionParseReport,
   SupportedImportFileType,
 } from '../../types/parser.types';
-import { BadRequestError } from '../../utils/errors';
+import { BadRequestError, PayloadTooLargeError } from '../../utils/errors';
 import { logger } from '../../utils/logger';
 import { createAiResumeEnhancer, AiResumeEnhancer } from './ai-enhancer.service';
 import { AiImportQuotaService } from './ai-quota.service';
@@ -84,17 +84,24 @@ function detectFileType(
   const mime = (mimeType || '').toLowerCase();
 
   if (ext === 'pdf' || mime === 'application/pdf') {
-    throw new BadRequestError('The uploaded file does not appear to be a valid PDF document.');
+    throw new BadRequestError(
+      'The uploaded file does not appear to be a valid PDF document.',
+      'INVALID_PDF_FILE'
+    );
   }
   if (
     ext === 'docx' ||
     mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
-    throw new BadRequestError('The uploaded file does not appear to be a valid DOCX document.');
+    throw new BadRequestError(
+      'The uploaded file does not appear to be a valid DOCX document.',
+      'INVALID_DOCX_FILE'
+    );
   }
   if (ext === 'doc' || mime === 'application/msword') {
     throw new BadRequestError(
-      'Legacy .doc format is not supported. Please save your resume as .docx or .pdf and upload again.'
+      'Legacy .doc format is not supported. Please save your resume as .docx or .pdf and upload again.',
+      'LEGACY_DOC_UNSUPPORTED'
     );
   }
   if (ext === 'json' || mime === 'application/json') {
@@ -116,7 +123,8 @@ function detectFileType(
   }
 
   throw new BadRequestError(
-    'Unsupported file format. Please upload a PDF, DOCX, TXT, or JSON file.'
+    'Unsupported file format. Please upload a PDF, DOCX, TXT, or JSON file.',
+    'UNSUPPORTED_FILE_FORMAT'
   );
 }
 
@@ -152,7 +160,10 @@ export class ResumeParserService {
     if (input.rawText && input.rawText.trim().length > 0) {
       const trimmed = input.rawText.trim();
       if (Buffer.byteLength(trimmed, 'utf8') > MAX_IMPORT_FILE_BYTES) {
-        throw new BadRequestError('Pasted resume text exceeds the 5 MB limit.');
+        throw new PayloadTooLargeError(
+          'Pasted resume text exceeds the 5 MB limit.',
+          'TEXT_TOO_LARGE'
+        );
       }
       // Allow pasting raw JSON too
       if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
@@ -171,17 +182,23 @@ export class ResumeParserService {
     }
 
     if (!input.contentBase64) {
-      throw new BadRequestError('Either a resume file or raw resume text is required.');
+      throw new BadRequestError(
+        'Either a resume file or raw resume text is required.',
+        'EMPTY_IMPORT_INPUT'
+      );
     }
 
     const cleanBase64 = input.contentBase64.replace(/^data:[^;]+;base64,/, '').trim();
     const buffer = Buffer.from(cleanBase64, 'base64');
 
     if (buffer.length === 0) {
-      throw new BadRequestError('Uploaded file is empty.');
+      throw new BadRequestError('Uploaded file is empty.', 'EMPTY_FILE');
     }
     if (buffer.length > MAX_IMPORT_FILE_BYTES) {
-      throw new BadRequestError('File size exceeds the 5 MB maximum limit.');
+      throw new PayloadTooLargeError(
+        'File size exceeds the 5 MB maximum limit.',
+        'FILE_TOO_LARGE'
+      );
     }
 
     const fileName = input.fileName || 'resume';
@@ -192,7 +209,8 @@ export class ResumeParserService {
         return extractJsonResume(buffer.toString('utf8'), fileName);
       } catch (err) {
         throw new BadRequestError(
-          err instanceof Error ? err.message : 'Failed to parse JSON resume file.'
+          err instanceof Error ? err.message : 'Failed to parse JSON resume file.',
+          'INVALID_JSON_RESUME'
         );
       }
     }
@@ -211,7 +229,8 @@ export class ResumeParserService {
               : undefined,
         });
         throw new BadRequestError(
-          'Could not read this PDF file. It may be password-protected or corrupted.'
+          'Could not read this PDF file. It may be password-protected or corrupted.',
+          'PDF_EXTRACTION_FAILED'
         );
       }
       if (document.isScannedPdf) {
@@ -229,7 +248,8 @@ export class ResumeParserService {
           error: err instanceof Error ? err.message : String(err),
         });
         throw new BadRequestError(
-          'Could not read this DOCX file. Please ensure it is a valid Microsoft Word (.docx) document.'
+          'Could not read this DOCX file. Please ensure it is a valid Microsoft Word (.docx) document.',
+          'DOCX_EXTRACTION_FAILED'
         );
       }
     } else {
@@ -238,7 +258,8 @@ export class ResumeParserService {
 
     if (document.lines.length === 0) {
       throw new BadRequestError(
-        'No readable text was found in this file. Please try another file or use "Paste Text".'
+        'No readable text was found in this file. Please try another file or use "Paste Text".',
+        'NO_READABLE_TEXT'
       );
     }
 
@@ -514,7 +535,7 @@ export class ResumeParserService {
         if (!hasRemainingQuota) {
           result.meta.aiFallbackReason = 'quota_exceeded';
           result.meta.warnings.push(
-            `You have used all ${quota.limit} free AI-enhanced parses. You can still review and edit the parsed fields below.`
+            `You have used all ${quota.limit} AI-enhanced imports included in your plan this month. You can still review and edit the parsed fields below, or upgrade your plan for more.`
           );
           return result;
         }
