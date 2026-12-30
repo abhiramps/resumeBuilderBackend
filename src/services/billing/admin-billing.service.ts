@@ -432,6 +432,13 @@ export class AdminBillingService {
       return { ...result, field: key };
     }
 
+    if (input.action === 'create' && preferredCurrency === 'INR' && currency !== 'INR') {
+      throw new BadRequestError(
+        `Please set an INR ${input.billingCycle} price under Regional Pricing and save the plan before auto-creating a Razorpay INR plan.`,
+        'REGIONAL_PRICE_REQUIRED'
+      );
+    }
+
     const result = await razorpayProvider.validateOrCreatePlan({
       mode: settings.paymentMode,
       existingPlanId: providerIds[key],

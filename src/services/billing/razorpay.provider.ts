@@ -74,6 +74,40 @@ function timingSafeHexEqual(expected: string, actual: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function extractRazorpayErrorMessage(err: unknown, fallback: string): {
+  statusCode: number;
+  code: string;
+  message: string;
+} {
+  if (err instanceof AppError) {
+    return { statusCode: err.statusCode, code: err.code || 'RAZORPAY_ERROR', message: err.message };
+  }
+  if (err instanceof Error) {
+    return { statusCode: 502, code: 'RAZORPAY_API_ERROR', message: err.message || fallback };
+  }
+  if (err && typeof err === 'object') {
+    const obj = err as {
+      statusCode?: number;
+      error?: { code?: string; description?: string; reason?: string };
+      description?: string;
+      message?: string;
+    };
+    const rawStatus = typeof obj.statusCode === 'number' ? obj.statusCode : 502;
+    const statusCode = rawStatus >= 400 && rawStatus < 500 ? rawStatus : 502;
+    const code = obj.error?.code || 'RAZORPAY_API_ERROR';
+    const message =
+      obj.error?.description || obj.description || obj.message || obj.error?.reason || fallback;
+    return { statusCode, code, message };
+  }
+  return { statusCode: 502, code: 'RAZORPAY_API_ERROR', message: fallback };
+}
+
+function throwRazorpayError(err: unknown, fallback: string): never {
+  if (err instanceof AppError) throw err;
+  const parsed = extractRazorpayErrorMessage(err, fallback);
+  throw new AppError(parsed.statusCode, `Razorpay: ${parsed.message}`, parsed.code);
+}
+
 export class RazorpayProvider {
   getClient(mode: PaymentMode): { client: Razorpay; keyId: string; keySecret: string } {
     const creds = resolveRazorpayCredentials(mode);
@@ -155,14 +189,19 @@ export class RazorpayProvider {
     }
 
     const { client } = this.getClient(mode);
-    const customer = (await client.customers.create({
-      name: user.fullName || user.email.split('@')[0],
-      email: user.email,
-      fail_existing: 0,
-      notes: {
-        userId: user.id,
-      },
-    })) as { id: string };
+    let customer: { id: string };
+    try {
+      customer = (await client.customers.create({
+        name: user.fullName || user.email.split('@')[0],
+        email: user.email,
+        fail_existing: 0,
+        notes: {
+          userId: user.id,
+        },
+      })) as { id: string };
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to create Razorpay customer');
+    }
 
     await prisma.user.update({
       where: { id: user.id },
@@ -203,15 +242,19 @@ export class RazorpayProvider {
       payload.start_at = Math.floor(Date.now() / 1000) + params.trialDays * 24 * 60 * 60;
     }
 
-    const subscription = (await client.subscriptions.create(
-      payload as unknown as Parameters<typeof client.subscriptions.create>[0]
-    )) as unknown as RazorpaySubscriptionRecord;
+    try {
+      const subscription = (await client.subscriptions.create(
+        payload as unknown as Parameters<typeof client.subscriptions.create>[0]
+      )) as unknown as RazorpaySubscriptionRecord;
 
-    return {
-      subscriptionId: subscription.id,
-      keyId,
-      shortUrl: subscription.short_url,
-    };
+      return {
+        subscriptionId: subscription.id,
+        keyId,
+        shortUrl: subscription.short_url,
+      };
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to create Razorpay subscription');
+    }
   }
 
   verifyPaymentSignature(params: {
@@ -234,14 +277,22 @@ export class RazorpayProvider {
     providerSubscriptionId: string
   ): Promise<RazorpaySubscriptionRecord> {
     const { client } = this.getClient(mode);
-    return (await client.subscriptions.fetch(
-      providerSubscriptionId
-    )) as unknown as RazorpaySubscriptionRecord;
+    try {
+      return (await client.subscriptions.fetch(
+        providerSubscriptionId
+      )) as unknown as RazorpaySubscriptionRecord;
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to fetch Razorpay subscription');
+    }
   }
 
   async fetchPayment(mode: PaymentMode, providerPaymentId: string): Promise<RazorpayPaymentRecord> {
     const { client } = this.getClient(mode);
-    return (await client.payments.fetch(providerPaymentId)) as unknown as RazorpayPaymentRecord;
+    try {
+      return (await client.payments.fetch(providerPaymentId)) as unknown as RazorpayPaymentRecord;
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to fetch Razorpay payment');
+    }
   }
 
   async cancelSubscription(
@@ -250,10 +301,14 @@ export class RazorpayProvider {
     atPeriodEnd: boolean
   ): Promise<RazorpaySubscriptionRecord> {
     const { client } = this.getClient(mode);
-    return (await client.subscriptions.cancel(
-      providerSubscriptionId,
-      atPeriodEnd
-    )) as unknown as RazorpaySubscriptionRecord;
+    try {
+      return (await client.subscriptions.cancel(
+        providerSubscriptionId,
+        atPeriodEnd
+      )) as unknown as RazorpaySubscriptionRecord;
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to cancel Razorpay subscription');
+    }
   }
 
   async refundPayment(params: {
@@ -263,9 +318,7 @@ export class RazorpayProvider {
     reason?: string;
   }): Promise<{ refundId: string; amount: number; currency: string; status: string }> {
     const { client } = this.getClient(params.mode);
-    const refundPayload: Record<string, unknown> = {
-      speed: 'normal',
-    };
+    const refundPayload: Record<string, unknown> = {};
     if (params.amountMinorUnits !== undefined) {
       refundPayload.amount = Math.round(params.amountMinorUnits);
     }
@@ -273,17 +326,21 @@ export class RazorpayProvider {
       refundPayload.notes = { reason: params.reason };
     }
 
-    const refund = (await client.payments.refund(
-      params.providerPaymentId,
-      refundPayload as Parameters<typeof client.payments.refund>[1]
-    )) as unknown as { id: string; amount: number; currency?: string; status?: string };
+    try {
+      const refund = (await client.payments.refund(
+        params.providerPaymentId,
+        refundPayload as Parameters<typeof client.payments.refund>[1]
+      )) as unknown as { id: string; amount: number; currency?: string; status?: string };
 
-    return {
-      refundId: refund.id,
-      amount: refund.amount / 100,
-      currency: (refund.currency || 'INR').toUpperCase(),
-      status: refund.status || 'processed',
-    };
+      return {
+        refundId: refund.id,
+        amount: refund.amount / 100,
+        currency: (refund.currency || 'INR').toUpperCase(),
+        status: refund.status || 'processed',
+      };
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to issue Razorpay refund');
+    }
   }
 
   async validateOrCreatePlan(params: {
@@ -299,17 +356,21 @@ export class RazorpayProvider {
     const { client } = this.getClient(params.mode);
 
     if (params.existingPlanId && !params.createIfMissing) {
-      const plan = (await client.plans.fetch(params.existingPlanId)) as unknown as {
-        id: string;
-        period?: string;
-        item?: { amount?: number; currency?: string };
-      };
-      return {
-        valid: Boolean(plan?.id),
-        planId: plan.id,
-        created: false,
-        message: `Verified Razorpay plan ${plan.id} (${((plan.item?.amount || 0) / 100).toFixed(2)} ${(plan.item?.currency || params.currency).toUpperCase()}/${plan.period || params.billingCycle}).`,
-      };
+      try {
+        const plan = (await client.plans.fetch(params.existingPlanId)) as unknown as {
+          id: string;
+          period?: string;
+          item?: { amount?: number; currency?: string };
+        };
+        return {
+          valid: Boolean(plan?.id),
+          planId: plan.id,
+          created: false,
+          message: `Verified Razorpay plan ${plan.id} (${((plan.item?.amount || 0) / 100).toFixed(2)} ${(plan.item?.currency || params.currency).toUpperCase()}/${plan.period || params.billingCycle}).`,
+        };
+      } catch (err) {
+        throwRazorpayError(err, 'Failed to validate Razorpay plan');
+      }
     }
 
     if (!params.createIfMissing) {
@@ -325,27 +386,31 @@ export class RazorpayProvider {
       throw new BadRequestError('Cannot create a Razorpay plan with amount <= 0');
     }
 
-    const created = (await client.plans.create({
-      period: params.billingCycle === 'yearly' ? 'yearly' : 'monthly',
-      interval: 1,
-      item: {
-        name: `${params.planName} (${params.billingCycle})`,
-        amount: Math.round(params.amount * 100),
-        currency: params.currency.toUpperCase(),
-        description: `ResumeBuildr ${params.planName} ${params.billingCycle} subscription`,
-      },
-      notes: {
-        planSlug: params.planSlug,
-        billingCycle: params.billingCycle,
-      },
-    })) as unknown as { id: string };
+    try {
+      const created = (await client.plans.create({
+        period: params.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+        interval: 1,
+        item: {
+          name: `${params.planName} (${params.billingCycle})`,
+          amount: Math.round(params.amount * 100),
+          currency: params.currency.toUpperCase(),
+          description: `ResumeBuildr ${params.planName} ${params.billingCycle} subscription`,
+        },
+        notes: {
+          planSlug: params.planSlug,
+          billingCycle: params.billingCycle,
+        },
+      })) as unknown as { id: string };
 
-    return {
-      valid: true,
-      planId: created.id,
-      created: true,
-      message: `Created Razorpay plan ${created.id} (${params.amount} ${params.currency.toUpperCase()}/${params.billingCycle}).`,
-    };
+      return {
+        valid: true,
+        planId: created.id,
+        created: true,
+        message: `Created Razorpay plan ${created.id} (${params.amount} ${params.currency.toUpperCase()}/${params.billingCycle}).`,
+      };
+    } catch (err) {
+      throwRazorpayError(err, 'Failed to create Razorpay plan');
+    }
   }
 
   verifyWebhookSignature(mode: PaymentMode, rawBody: Buffer | string, signatureHeader: string): boolean {
