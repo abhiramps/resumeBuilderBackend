@@ -3,6 +3,7 @@ import Razorpay from 'razorpay';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { AppError, BadRequestError } from '../../utils/errors';
+import { logger } from '../../utils/logger';
 import {
   BillingCycle,
   GatewayConnectionTestResult,
@@ -105,16 +106,26 @@ function extractRazorpayErrorMessage(err: unknown, fallback: string): {
 function throwRazorpayError(err: unknown, fallback: string): never {
   if (err instanceof AppError) throw err;
   const parsed = extractRazorpayErrorMessage(err, fallback);
-  throw new AppError(parsed.statusCode, `Razorpay: ${parsed.message}`, parsed.code);
+  logger.error('Razorpay API error', {
+    statusCode: parsed.statusCode,
+    code: parsed.code,
+    message: parsed.message,
+  });
+  throw new AppError(
+    parsed.statusCode === 429 ? 429 : parsed.statusCode >= 500 ? 502 : parsed.statusCode,
+    fallback,
+    parsed.statusCode === 429 ? 'GATEWAY_RATE_LIMITED' : 'RAZORPAY_API_ERROR'
+  );
 }
 
 export class RazorpayProvider {
   getClient(mode: PaymentMode): { client: Razorpay; keyId: string; keySecret: string } {
     const creds = resolveRazorpayCredentials(mode);
     if (!creds.keyId || !creds.keySecret || creds.modeMismatch) {
+      logger.error('Razorpay credentials misconfigured', { mode, issues: creds.issues });
       throw new AppError(
         503,
-        creds.issues[0] || `Razorpay is not configured for ${mode} mode.`,
+        'Razorpay payments are temporarily unavailable. Please try again later.',
         'RAZORPAY_NOT_CONFIGURED'
       );
     }

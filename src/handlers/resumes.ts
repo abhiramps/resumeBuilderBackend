@@ -41,7 +41,13 @@ router.post(
 // Bulk JSON export (distinct from POST /resumes/export which routes to exportPdf Lambda)
 router.post('/bulk-export', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const { resumeIds } = req.body;
+    const { resumeIds } = req.body ?? {};
+    if (
+      resumeIds !== undefined &&
+      (!Array.isArray(resumeIds) || !resumeIds.every((id) => typeof id === 'string'))
+    ) {
+      throw new BadRequestError('resumeIds must be an array of resume IDs.', 'VALIDATION_ERROR');
+    }
     const data = await resumeService.bulkExport(req.user!.id, resumeIds);
     res.json({ data });
   } catch (error) {

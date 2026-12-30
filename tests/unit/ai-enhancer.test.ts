@@ -388,7 +388,7 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       expect(result.meta.aiFallbackReason).toBe('quota_exceeded');
       expect(result.meta.aiQuota).toEqual({ used: 3, limit: 3, remaining: 0 });
       expect(result.meta.warnings).toEqual(
-        expect.arrayContaining([expect.stringContaining('used all 3 free AI-enhanced parses')])
+        expect.arrayContaining([expect.stringContaining('used all 3 AI-enhanced imports')])
       );
     });
 

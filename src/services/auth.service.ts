@@ -22,22 +22,34 @@ export function mapSupabaseAuthError(error: AuthError | Error): AppError {
   const msg = error.message || 'Authentication failed';
   const lower = msg.toLowerCase();
 
+  if (lower.includes('invalid login credentials')) {
+    return new UnauthorizedError('Incorrect email or password.', 'AUTH_INVALID_CREDENTIALS');
+  }
+
   if (
-    lower.includes('invalid login credentials') ||
     lower.includes('invalid refresh token') ||
     lower.includes('refresh token not found') ||
     lower.includes('jwt expired') ||
     lower.includes('invalid jwt')
   ) {
-    return new UnauthorizedError(msg, 'AUTH_INVALID_CREDENTIALS');
+    return new UnauthorizedError(
+      'Your session has expired. Please sign in again.',
+      'AUTH_INVALID_CREDENTIALS'
+    );
   }
 
   if (lower.includes('already registered') || lower.includes('already exists')) {
-    return new ConflictError(msg, 'AUTH_USER_EXISTS');
+    return new ConflictError(
+      'An account with this email already exists. Try signing in instead.',
+      'AUTH_USER_EXISTS'
+    );
   }
 
   if (lower.includes('email not confirmed')) {
-    return new UnauthorizedError(msg, 'EMAIL_NOT_CONFIRMED');
+    return new UnauthorizedError(
+      'Please verify your email address before signing in.',
+      'EMAIL_NOT_CONFIRMED'
+    );
   }
 
   if (status === 429 || lower.includes('rate limit')) {
@@ -222,7 +234,12 @@ export class AuthService {
 
     // Create or update user profile using Prisma
     // OAuth users might not have gone through our signup flow, so we use upsert
-    let dbUser: { role: string; fullName: string | null; avatarUrl: string | null } | null = null;
+    let dbUser: {
+      role: string;
+      fullName: string | null;
+      avatarUrl: string | null;
+      isActive?: boolean;
+    } | null = null;
     if (data.user) {
       dbUser = await prisma.user.upsert({
         where: { id: data.user.id },
@@ -238,6 +255,10 @@ export class AuthService {
           lastLoginAt: new Date(),
         },
       });
+
+      if (dbUser && dbUser.isActive === false) {
+        throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+      }
     }
 
     return {
@@ -261,6 +282,16 @@ export class AuthService {
     });
 
     if (error) throw mapSupabaseAuthError(error);
+
+    if (data.user?.id) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: data.user.id },
+        select: { isActive: true },
+      });
+      if (dbUser && dbUser.isActive === false) {
+        throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+      }
+    }
 
     return {
       user: data.user,

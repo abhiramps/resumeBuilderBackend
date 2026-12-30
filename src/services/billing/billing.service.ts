@@ -239,18 +239,28 @@ export class BillingService {
     }
 
     if (input.provider === 'stripe' && !settings.stripeEnabled) {
-      throw new AppError(503, 'Stripe payments are currently turned off.', 'GATEWAY_DISABLED');
+      throw new AppError(503, 'Stripe payments are currently turned off.', 'GATEWAY_DISABLED', {
+        provider: 'stripe',
+      });
     }
     if (input.provider === 'razorpay' && !settings.razorpayEnabled) {
-      throw new AppError(503, 'Razorpay payments are currently turned off.', 'GATEWAY_DISABLED');
+      throw new AppError(503, 'Razorpay payments are currently turned off.', 'GATEWAY_DISABLED', {
+        provider: 'razorpay',
+      });
     }
 
     const credCheck = gatewayConfigService.getCredentialCheck(input.provider, settings.paymentMode);
     if (!credCheck.configured) {
+      logger.error('Payment gateway credentials misconfigured', {
+        provider: input.provider,
+        mode: settings.paymentMode,
+        issues: credCheck.issues,
+      });
       throw new AppError(
         503,
-        credCheck.issues[0] || `${input.provider} gateway is not configured on the server.`,
-        'GATEWAY_NOT_CONFIGURED'
+        'This payment method is temporarily unavailable. Please try another option or try again later.',
+        'GATEWAY_NOT_CONFIGURED',
+        { provider: input.provider }
       );
     }
 
@@ -266,8 +276,12 @@ export class BillingService {
       }),
     ]);
 
-    if (!user || !user.isActive) {
+    if (!user) {
       throw new NotFoundError('User account not found', 'USER_NOT_FOUND');
+    }
+
+    if (user.isActive === false) {
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
     }
 
     if (!plan || !plan.isActive) {
@@ -283,7 +297,12 @@ export class BillingService {
         existingActiveSub.cancelAtPeriodEnd
           ? 'You already have an active subscription scheduled to end at the current period end. Resume or switch your plan from Account Settings.'
           : 'You already have an active subscription. Manage or switch your plan from Account Settings.',
-        'ALREADY_SUBSCRIBED'
+        'ALREADY_SUBSCRIBED',
+        {
+          currentPlan: existingActiveSub.planId,
+          cancelAtPeriodEnd: existingActiveSub.cancelAtPeriodEnd,
+          manageUrl: '/profile',
+        }
       );
     }
 
@@ -293,9 +312,15 @@ export class BillingService {
       input.billingCycle
     );
     if (!providerPlanId) {
+      logger.warn('Plan missing gateway price/plan ID', {
+        planSlug: plan.slug,
+        provider: input.provider,
+        billingCycle: input.billingCycle,
+      });
       throw new BadRequestError(
-        `Plan "${plan.name}" (${input.billingCycle}) is not linked to a ${input.provider} price/plan ID yet.`,
-        'PLAN_NOT_CONFIGURED_FOR_GATEWAY'
+        `The ${plan.name} (${input.billingCycle}) plan is not yet available with this payment method. Please try another currency or billing cycle.`,
+        'PLAN_NOT_CONFIGURED_FOR_GATEWAY',
+        { planSlug: plan.slug, provider: input.provider, billingCycle: input.billingCycle }
       );
     }
 
@@ -399,7 +424,10 @@ export class BillingService {
 
     const ownerId = session.client_reference_id || session.metadata?.userId;
     if (ownerId && ownerId !== userId) {
-      throw new ForbiddenError('Checkout session does not belong to this account');
+      throw new ForbiddenError(
+        'Checkout session does not belong to this account',
+        'CHECKOUT_FORBIDDEN'
+      );
     }
 
     if (session.payment_status !== 'paid' && session.status !== 'complete') {
@@ -620,7 +648,10 @@ export class BillingService {
   async changeUserPlan(userId: string, input: { planSlug: string; billingCycle: BillingCycle }) {
     const settings = await gatewayConfigService.getSettings();
     if (!settings.allowPlanSwitch) {
-      throw new ForbiddenError('Self-service plan switching is currently disabled.');
+      throw new ForbiddenError(
+        'Self-service plan switching is currently disabled.',
+        'PLAN_SWITCH_DISABLED'
+      );
     }
 
     const [sub, targetPlan] = await Promise.all([
@@ -642,7 +673,8 @@ export class BillingService {
       const priceId = resolveProviderPlanId(targetPlan.providerIds, 'stripe', input.billingCycle);
       if (!priceId) {
         throw new BadRequestError(
-          `Target plan "${targetPlan.name}" (${input.billingCycle}) has no Stripe Price ID configured.`
+          `Target plan "${targetPlan.name}" (${input.billingCycle}) is not available for plan switching yet.`,
+          'PLAN_PRICE_NOT_CONFIGURED'
         );
       }
 
@@ -759,7 +791,10 @@ export class BillingService {
     try {
       payload = JSON.parse(rawStr);
     } catch {
-      throw new BadRequestError('Malformed Razorpay webhook JSON payload');
+      throw new BadRequestError(
+        'Malformed Razorpay webhook JSON payload',
+        'INVALID_WEBHOOK_PAYLOAD'
+      );
     }
 
     const eventType = typeof payload.event === 'string' ? payload.event : 'unknown';
@@ -790,7 +825,10 @@ export class BillingService {
       } else if (record.provider === 'razorpay') {
         await this.dispatchRazorpayEvent(record.payload as Record<string, unknown>);
       } else {
-        throw new BadRequestError(`Unsupported provider "${record.provider}"`);
+        throw new BadRequestError(
+          `Unsupported provider "${record.provider}"`,
+          'UNSUPPORTED_PROVIDER'
+        );
       }
 
       return prisma.webhookEvent.update({

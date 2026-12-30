@@ -9,8 +9,9 @@ import {
 } from '../types/resume.types';
 import { ShareResumeResponse, PublicResumeView, ResumeAnalytics } from '../types/sharing.types';
 import { ExportedResume, ImportResumeData, BulkExportData } from '../types/import-export.types';
-import { checkSubscriptionLimits } from '../utils/subscription-limits';
-import { ForbiddenError, NotFoundError, BadRequestError } from '../utils/errors';
+import { assertCanCreateResume } from '../utils/subscription-limits';
+import { entitlementService } from './billing/entitlement.service';
+import { NotFoundError, BadRequestError } from '../utils/errors';
 import { Prisma } from '@prisma/client';
 import { nanoid } from 'nanoid';
 import { config } from '../config';
@@ -33,17 +34,17 @@ const RESUME_LIST_SELECT = {
 
 export class ResumeService {
   async create(userId: string, data: CreateResumeData): Promise<Resume> {
-    // Check subscription limits
-    const canCreate = await checkSubscriptionLimits(userId, 'max_resumes');
-    if (!canCreate) {
-      throw new ForbiddenError('Resume limit reached for your subscription tier');
-    }
+    // Check subscription limits (throws rich 403 RESUME_LIMIT_REACHED with quota details)
+    await assertCanCreateResume(userId);
+
+    const templateId = data.templateId || 'modern';
+    await entitlementService.assertTemplateAccess(userId, templateId);
 
     const resume = await prisma.resume.create({
       data: {
         userId,
         title: data.title,
-        templateId: data.templateId || 'modern',
+        templateId,
         content: (data.content || {}) as Prisma.InputJsonValue,
         status: 'draft',
       },
@@ -64,7 +65,7 @@ export class ResumeService {
     });
 
     if (!resume) {
-      throw new NotFoundError('Resume not found');
+      throw new NotFoundError('Resume not found', 'RESUME_NOT_FOUND');
     }
 
     return resume as Resume;
@@ -217,7 +218,12 @@ export class ResumeService {
 
   async update(resumeId: string, userId: string, updates: UpdateResumeData): Promise<Resume> {
     // Verify ownership
-    await this.getById(resumeId, userId);
+    const existing = await this.getById(resumeId, userId);
+
+    // Enforce Pro template access only when switching to a different template
+    if (updates.templateId !== undefined && updates.templateId !== existing.templateId) {
+      await entitlementService.assertTemplateAccess(userId, updates.templateId);
+    }
 
     const updateData: Prisma.ResumeUpdateInput = {};
     if (updates.title !== undefined) updateData.title = updates.title;
@@ -289,7 +295,10 @@ export class ResumeService {
     });
 
     if (!resume) {
-      throw new NotFoundError('Public resume not found');
+      throw new NotFoundError(
+        'This shared resume link is unavailable, private, or no longer exists.',
+        'PUBLIC_RESUME_NOT_FOUND'
+      );
     }
 
     // Increment view count
@@ -393,26 +402,31 @@ export class ResumeService {
 
     // Validate import data
     if (!resumePayload || !resumePayload.content) {
-      throw new BadRequestError('Invalid import data: resume content is required');
+      throw new BadRequestError(
+        'Invalid import data: resume content is required.',
+        'INVALID_IMPORT_DATA'
+      );
     }
 
     // Check version compatibility
     if (data.version && data.version !== '1.0' && data.version !== '1.0.0') {
-      throw new BadRequestError(`Unsupported import version: ${data.version}`);
+      throw new BadRequestError(
+        `Unsupported import version: ${data.version}.`,
+        'UNSUPPORTED_IMPORT_VERSION'
+      );
     }
 
-    // Check subscription limits
-    const canCreate = await checkSubscriptionLimits(userId, 'max_resumes');
-    if (!canCreate) {
-      throw new ForbiddenError('Resume limit reached for your subscription tier');
-    }
+    // Check subscription limits & template access
+    await assertCanCreateResume(userId);
+    const templateId = resumePayload.templateId || 'professional';
+    await entitlementService.assertTemplateAccess(userId, templateId);
 
     // Create resume from imported data
     const resume = await prisma.resume.create({
       data: {
         userId,
         title: resumePayload.title || 'Imported Resume',
-        templateId: resumePayload.templateId || 'professional',
+        templateId,
         content: resumePayload.content as Prisma.InputJsonValue,
         status: 'draft',
       },
@@ -427,11 +441,9 @@ export class ResumeService {
     // Get original resume
     const original = await this.getById(resumeId, userId);
 
-    // Check subscription limits
-    const canCreate = await checkSubscriptionLimits(userId, 'max_resumes');
-    if (!canCreate) {
-      throw new ForbiddenError('Resume limit reached for your subscription tier');
-    }
+    // Check subscription limits & template access
+    await assertCanCreateResume(userId);
+    await entitlementService.assertTemplateAccess(userId, original.templateId);
 
     // Create duplicate
     const duplicate = await prisma.resume.create({

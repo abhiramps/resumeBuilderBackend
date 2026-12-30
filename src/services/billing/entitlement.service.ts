@@ -176,8 +176,15 @@ export class EntitlementService {
       }
 
       throw new ForbiddenError(
-        'This template requires an active Pro subscription. Upgrade your plan to unlock it.',
-        'PREMIUM_TEMPLATE_REQUIRED'
+        'This template requires a paid plan. Upgrade your plan to unlock Pro templates.',
+        'PREMIUM_TEMPLATE_REQUIRED',
+        {
+          resource: 'premium_templates',
+          templateSlug,
+          requiredTier: template.requiredTier,
+          plan: entitlements.effectiveTier,
+          upgradeUrl: '/pricing',
+        }
       );
     } catch (err) {
       if (err instanceof ForbiddenError) throw err;

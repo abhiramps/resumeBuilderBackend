@@ -1,6 +1,6 @@
 import { prisma } from '../../utils/prisma';
 import { logger } from '../../utils/logger';
-import { AppError } from '../../utils/errors';
+import { AppError, GatewayTimeoutError, QuotaExceededError } from '../../utils/errors';
 import { Prisma } from '@prisma/client';
 import {
   AtsAnalysisResult,
@@ -382,7 +382,25 @@ export class AtsAnalyzerService {
 
     const quota = await this.quota.getQuota(userId);
     if (quota.limit !== -1 && quota.remaining <= 0) {
-      throw new AppError(429, 'AI ATS analysis quota reached for this period', 'AI_QUOTA_EXCEEDED');
+      const now = new Date();
+      const resetsAt = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+      ).toISOString();
+      throw new QuotaExceededError(
+        429,
+        `You've used all ${quota.limit} AI ATS checks included for this month. Rule-based checks still update live, or upgrade your plan for more AI checks.`,
+        'AI_QUOTA_EXCEEDED',
+        {
+          resource: 'ai_ats_checks',
+          used: quota.used,
+          limit: quota.limit,
+          remaining: 0,
+          plan: 'current',
+          resetsAt,
+          upgradeUrl: '/pricing',
+          quota,
+        }
+      );
     }
 
     const jobDescription = input.jobDescription?.trim() || undefined;
@@ -423,6 +441,12 @@ export class AtsAnalyzerService {
           elapsedMs: Date.now() - started,
           error: message,
         });
+        if (/abort|timeout|timed out/i.test(message)) {
+          throw new GatewayTimeoutError(
+            'AI analysis timed out. Please try again in a moment.',
+            'AI_TIMEOUT'
+          );
+        }
         throw new AppError(503, 'AI analysis failed. Please try again.', 'AI_UNAVAILABLE');
       }
     }

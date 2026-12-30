@@ -19,7 +19,7 @@ export class VersionService {
     });
 
     if (!resume) {
-      throw new NotFoundError('Resume not found');
+      throw new NotFoundError('Resume not found', 'RESUME_NOT_FOUND');
     }
 
     return resume;
@@ -85,7 +85,7 @@ export class VersionService {
     });
 
     if (!version) {
-      throw new NotFoundError('Version not found');
+      throw new NotFoundError('Version not found', 'VERSION_NOT_FOUND');
     }
 
     return version as unknown as ResumeVersion;
@@ -143,7 +143,7 @@ export class VersionService {
     });
 
     if (count <= 1) {
-      throw new ForbiddenError('Cannot delete the only version');
+      throw new ForbiddenError('Cannot delete the only version', 'CANNOT_DELETE_ONLY_VERSION');
     }
 
     await prisma.resumeVersion.delete({

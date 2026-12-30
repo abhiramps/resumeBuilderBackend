@@ -92,13 +92,16 @@ export const authenticate = async (req: AuthRequest, _res: Response, next: NextF
     const token = extractBearerToken(req.headers.authorization);
 
     if (!token) {
-      throw new UnauthorizedError('Missing or invalid authorization header');
+      throw new UnauthorizedError('Authentication is required to continue.', 'AUTH_REQUIRED');
     }
 
     const user = await verifyToken(token);
 
     if (!user) {
-      throw new UnauthorizedError('Invalid or expired token');
+      throw new UnauthorizedError(
+        'Your session has expired. Please sign in again.',
+        'TOKEN_EXPIRED'
+      );
     }
 
     req.user = {
@@ -174,7 +177,7 @@ async function getUserRoleAndStatus(
 export const requireAdmin = async (req: AuthRequest, _res: Response, next: NextFunction) => {
   try {
     if (!req.user?.id) {
-      throw new UnauthorizedError('Authentication required');
+      throw new UnauthorizedError('Authentication required', 'AUTH_REQUIRED');
     }
 
     const record = await getUserRoleAndStatus(req.user.id);
@@ -196,7 +199,7 @@ export const requireAdmin = async (req: AuthRequest, _res: Response, next: NextF
 export const requireSuperAdmin = async (req: AuthRequest, _res: Response, next: NextFunction) => {
   try {
     if (!req.user?.id) {
-      throw new UnauthorizedError('Authentication required');
+      throw new UnauthorizedError('Authentication required', 'AUTH_REQUIRED');
     }
 
     const record = await getUserRoleAndStatus(req.user.id);
