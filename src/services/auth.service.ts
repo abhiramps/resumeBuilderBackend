@@ -13,12 +13,17 @@ import {
   UnauthorizedError,
 } from '../utils/errors';
 
-export function mapSupabaseAuthError(error: AuthError | Error): AppError {
+export function mapSupabaseAuthError(
+  error: AuthError | Error,
+  context?: 'verifyOtp'
+): AppError {
   if (error instanceof AppError) {
     return error;
   }
 
-  const status = (error as AuthError).status;
+  const authError = error as AuthError & { code?: string };
+  const status = authError.status;
+  const errorCode = authError.code?.toLowerCase();
   const msg = error.message || 'Authentication failed';
   const lower = msg.toLowerCase();
 
@@ -49,6 +54,23 @@ export function mapSupabaseAuthError(error: AuthError | Error): AppError {
     return new UnauthorizedError(
       'Please verify your email address before signing in.',
       'EMAIL_NOT_CONFIRMED'
+    );
+  }
+
+  if (
+    errorCode === 'otp_expired' ||
+    (context === 'verifyOtp' && (lower.includes('otp_expired') || lower.includes('expired')))
+  ) {
+    return new BadRequestError(
+      'This verification link has expired or was already used. Please request a new one.',
+      'OTP_EXPIRED'
+    );
+  }
+
+  if (context === 'verifyOtp' && lower.includes('token') && lower.includes('invalid')) {
+    return new BadRequestError(
+      'This verification link is invalid. Please request a new one.',
+      'INVALID_VERIFICATION_TOKEN'
     );
   }
 
@@ -101,6 +123,20 @@ export class AuthService {
 
     if (error) throw mapSupabaseAuthError(error);
 
+    // When Confirm Email is enabled, Supabase returns a synthetic user with an
+    // empty identities array for duplicate signups (anti-enumeration). Reject
+    // before touching Prisma to avoid a unique-email P2002 crash.
+    if (
+      authData.user &&
+      Array.isArray(authData.user.identities) &&
+      authData.user.identities.length === 0
+    ) {
+      throw new ConflictError(
+        'An account with this email already exists. Try signing in instead.',
+        'AUTH_USER_EXISTS'
+      );
+    }
+
     // Create or update user profile in database using Prisma
     if (authData.user) {
       await prisma.user.upsert({
@@ -139,6 +175,13 @@ export class AuthService {
 
     if (error) throw mapSupabaseAuthError(error);
 
+    if (!authData.user.email_confirmed_at) {
+      throw new UnauthorizedError(
+        'Please verify your email address before signing in.',
+        'EMAIL_NOT_CONFIRMED'
+      );
+    }
+
     // Upsert last login time in database (handles OAuth-created users cleanly)
     const dbUser = await prisma.user.upsert({
       where: { id: authData.user.id },
@@ -162,6 +205,7 @@ export class AuthService {
         role: dbUser.role,
         fullName: dbUser.fullName ?? undefined,
         avatarUrl: dbUser.avatarUrl ?? undefined,
+        isEmailVerified: Boolean(authData.user.email_confirmed_at),
       },
       session: authData.session,
     };
@@ -187,14 +231,17 @@ export class AuthService {
     if (error) throw mapSupabaseAuthError(error);
   }
 
-  async verifyEmail(token: string): Promise<void> {
+  async verifyEmail(
+    token: string,
+    type: 'email' | 'signup' | 'email_change' = 'email'
+  ): Promise<void> {
     const client = createStatelessSupabaseClient();
     const { error } = await client.auth.verifyOtp({
       token_hash: token,
-      type: 'email',
+      type,
     });
 
-    if (error) throw mapSupabaseAuthError(error);
+    if (error) throw mapSupabaseAuthError(error, 'verifyOtp');
   }
 
   async resendVerificationEmail(email: string): Promise<void> {
@@ -269,6 +316,7 @@ export class AuthService {
               role: dbUser.role,
               fullName: dbUser.fullName ?? undefined,
               avatarUrl: dbUser.avatarUrl ?? undefined,
+              isEmailVerified: Boolean(data.user.email_confirmed_at),
             }
           : data.user,
       session: data.session,
@@ -282,6 +330,13 @@ export class AuthService {
     });
 
     if (error) throw mapSupabaseAuthError(error);
+
+    if (data.user && !data.user.email_confirmed_at) {
+      throw new UnauthorizedError(
+        'Please verify your email address before signing in.',
+        'EMAIL_NOT_CONFIRMED'
+      );
+    }
 
     if (data.user?.id) {
       const dbUser = await prisma.user.findUnique({
@@ -333,7 +388,12 @@ export class AuthService {
       throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
     }
 
-    // Convert BigInt fields to strings for JSON serialization
-    return serializeBigInt(user);
+    // Convert BigInt fields to strings for JSON serialization and preserve
+    // Supabase email confirmation status across page reloads.
+    return {
+      ...serializeBigInt(user),
+      email_confirmed_at: authUser.email_confirmed_at ?? null,
+      isEmailVerified: Boolean(authUser.email_confirmed_at),
+    };
   }
 }

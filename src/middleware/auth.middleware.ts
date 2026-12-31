@@ -87,7 +87,11 @@ async function verifyToken(token: string): Promise<User | null> {
   return data.user;
 }
 
-export const authenticate = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+export const authenticateAllowUnverified = async (
+  req: AuthRequest,
+  _res: Response,
+  next: NextFunction
+) => {
   try {
     const token = extractBearerToken(req.headers.authorization);
 
@@ -117,6 +121,43 @@ export const authenticate = async (req: AuthRequest, _res: Response, next: NextF
   }
 };
 
+export const authenticate = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+  try {
+    const token = extractBearerToken(req.headers.authorization);
+
+    if (!token) {
+      throw new UnauthorizedError('Authentication is required to continue.', 'AUTH_REQUIRED');
+    }
+
+    const user = await verifyToken(token);
+
+    if (!user) {
+      throw new UnauthorizedError(
+        'Your session has expired. Please sign in again.',
+        'TOKEN_EXPIRED'
+      );
+    }
+
+    if (!user.email_confirmed_at) {
+      throw new ForbiddenError(
+        'Please verify your email address before using the app.',
+        'EMAIL_NOT_CONFIRMED'
+      );
+    }
+
+    req.user = {
+      id: user.id,
+      email: user.email!,
+    };
+    req.supabaseUser = user;
+    req.accessToken = token;
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const optionalAuth = async (req: AuthRequest, _res: Response, next: NextFunction) => {
   try {
     const token = extractBearerToken(req.headers.authorization);
@@ -124,7 +165,7 @@ export const optionalAuth = async (req: AuthRequest, _res: Response, next: NextF
     if (token) {
       const user = await verifyToken(token);
 
-      if (user) {
+      if (user && user.email_confirmed_at) {
         req.user = {
           id: user.id,
           email: user.email!,

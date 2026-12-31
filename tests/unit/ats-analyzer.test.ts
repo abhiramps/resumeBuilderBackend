@@ -366,7 +366,13 @@ describe('ats Lambda handler (POST /resumes/ats-analyze)', () => {
 
   const authAs = () => {
     (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-      data: { user: { id: 'user-1', email: 'test@example.com' } },
+      data: {
+        user: {
+          id: 'user-1',
+          email: 'test@example.com',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
       error: null,
     });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
