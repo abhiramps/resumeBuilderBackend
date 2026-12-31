@@ -2,13 +2,19 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
 import { AiQuotaInfo } from '../../types/parser.types';
 import { logger } from '../../utils/logger';
+import { resolveEffectiveTier } from '../billing/entitlement.service';
 
 const DEFAULT_FREE_AI_IMPORT_QUOTA = 3;
 const DEFAULT_PRO_AI_IMPORT_QUOTA = 50;
 
 interface StoredAiImportUsage {
+  period?: string;
   count?: number;
   lastUsedAt?: string;
+}
+
+export function currentImportPeriod(now: Date = new Date()): string {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
 function getConfiguredFreeLimit(): number {
@@ -17,11 +23,36 @@ function getConfiguredFreeLimit(): number {
   return DEFAULT_FREE_AI_IMPORT_QUOTA;
 }
 
+function readMonthlyUsage(preferences: unknown, now: Date = new Date()): { count: number } {
+  const prefs = (
+    preferences && typeof preferences === 'object' ? preferences : {}
+  ) as Record<string, unknown>;
+  const usage = (
+    prefs.aiImportUsage && typeof prefs.aiImportUsage === 'object' ? prefs.aiImportUsage : {}
+  ) as StoredAiImportUsage;
+
+  const activePeriod = currentImportPeriod(now);
+
+  // Monthly window: prefer explicit period; fall back to lastUsedAt month for legacy records.
+  if (typeof usage.period === 'string') {
+    if (usage.period !== activePeriod) return { count: 0 };
+  } else if (typeof usage.lastUsedAt === 'string') {
+    const parsedDate = new Date(usage.lastUsedAt);
+    if (Number.isNaN(parsedDate.getTime()) || currentImportPeriod(parsedDate) !== activePeriod) {
+      return { count: 0 };
+    }
+  } else {
+    return { count: 0 };
+  }
+
+  return { count: typeof usage.count === 'number' && usage.count >= 0 ? usage.count : 0 };
+}
+
 /**
- * Persistent per-user AI resume import quota service.
+ * Persistent per-user monthly AI resume import quota service.
  * Tracks usage in `users.preferences.aiImportUsage` (JSONB) — zero DB migration required.
- * - Free tier: 3 AI-enhanced parses (default, overridable via SubscriptionPlan.limits.aiImports or AI_IMPORT_FREE_QUOTA)
- * - Pro tier: 50 AI-enhanced parses
+ * - Free tier: 3 AI-enhanced parses / month (default, overridable via SubscriptionPlan.limits.aiImports or AI_IMPORT_FREE_QUOTA)
+ * - Pro tier: 50 AI-enhanced parses / month
  * - Enterprise / admin / super_admin: unlimited (-1)
  */
 export class AiImportQuotaService {
@@ -36,6 +67,8 @@ export class AiImportQuotaService {
         where: { id: userId },
         select: {
           subscriptionTier: true,
+          subscriptionStatus: true,
+          subscriptionExpiresAt: true,
           role: true,
           preferences: true,
         },
@@ -46,16 +79,10 @@ export class AiImportQuotaService {
         return { used: 0, limit, remaining: limit };
       }
 
-      const prefs = (user.preferences && typeof user.preferences === 'object'
-        ? user.preferences
-        : {}) as Record<string, unknown>;
-      const usage = (prefs.aiImportUsage && typeof prefs.aiImportUsage === 'object'
-        ? prefs.aiImportUsage
-        : {}) as StoredAiImportUsage;
-      const used = typeof usage.count === 'number' && usage.count >= 0 ? usage.count : 0;
+      const { count: used } = readMonthlyUsage(user.preferences);
 
       // Admins & enterprise users get unlimited AI parses
-      const tier = (user.subscriptionTier || 'free').toLowerCase();
+      const tier = resolveEffectiveTier(user);
       if (user.role === 'admin' || user.role === 'super_admin' || tier === 'enterprise') {
         return { used, limit: -1, remaining: -1 };
       }
@@ -131,6 +158,7 @@ export class AiImportQuotaService {
           preferences: {
             ...prefs,
             aiImportUsage: {
+              period: currentImportPeriod(),
               count: nextCount,
               lastUsedAt: new Date().toISOString(),
             },

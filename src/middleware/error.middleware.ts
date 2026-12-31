@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { AppError } from '../utils/errors';
 import logger from '../utils/logger';
 import { config } from '../config';
@@ -41,6 +42,65 @@ export function sanitizeForLog(value: unknown, depth = 0): unknown {
 
 const isProductionEnv = () => config.env === 'production' || config.env === 'prod';
 
+/**
+ * Normalize common framework, body-parser, and ORM errors into structured AppErrors
+ * so clients never receive unactionable 500 responses or raw database internals.
+ */
+function normalizeKnownError(err: unknown): AppError | null {
+  if (err instanceof AppError) {
+    return err;
+  }
+
+  if (err && typeof err === 'object') {
+    const maybeBodyParser = err as { type?: string; status?: number; statusCode?: number };
+    const status = maybeBodyParser.status ?? maybeBodyParser.statusCode;
+
+    if (maybeBodyParser.type === 'entity.too.large' || status === 413) {
+      return new AppError(
+        413,
+        'The uploaded file or request is too large. Please reduce the size and try again.',
+        'PAYLOAD_TOO_LARGE'
+      );
+    }
+
+    if (
+      maybeBodyParser.type === 'entity.parse.failed' ||
+      (err instanceof SyntaxError && status === 400)
+    ) {
+      return new AppError(400, 'Invalid JSON in request body.', 'INVALID_JSON');
+    }
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    switch (err.code) {
+      case 'P2002':
+        return new AppError(
+          409,
+          'A record with these details already exists.',
+          'RESOURCE_CONFLICT'
+        );
+      case 'P2025':
+        return new AppError(404, 'The requested item could not be found.', 'RESOURCE_NOT_FOUND');
+      case 'P2023':
+        return new AppError(400, 'Invalid identifier format.', 'INVALID_ID');
+      case 'P2003':
+        return new AppError(
+          400,
+          'This operation references an item that does not exist.',
+          'INVALID_REFERENCE'
+        );
+      default:
+        return null;
+    }
+  }
+
+  if (err instanceof Prisma.PrismaClientValidationError) {
+    return new AppError(400, 'Invalid request parameters.', 'VALIDATION_ERROR');
+  }
+
+  return null;
+}
+
 export const errorHandler = (err: Error, req: Request, res: Response, _next: NextFunction) => {
   // Log error with sanitized context (never log plaintext passwords or tokens)
   const errorContext = {
@@ -52,27 +112,59 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     userAgent: req.get('user-agent'),
   };
 
-  if (err instanceof AppError) {
+  const normalized = normalizeKnownError(err);
+
+  if (normalized) {
     // Log application errors at appropriate level
-    if (err.statusCode >= 500) {
-      logger.error('Application error', { error: err.message, code: err.code, ...errorContext });
+    if (normalized.statusCode >= 500) {
+      logger.error('Application error', {
+        error: normalized.message,
+        code: normalized.code,
+        ...errorContext,
+      });
     } else {
-      logger.warn('Client error', { error: err.message, code: err.code, ...errorContext });
+      logger.warn('Client error', {
+        error: normalized.message,
+        code: normalized.code,
+        ...errorContext,
+      });
     }
 
-    return res.status(err.statusCode).json({
+    const payload: {
+      code: string;
+      message: string;
+      details?: Record<string, unknown>;
+    } = {
+      code: normalized.code || 'ERROR',
+      message: normalized.message,
+    };
+
+    if (normalized.details !== undefined) {
+      payload.details = normalized.details;
+    }
+
+    return res.status(normalized.statusCode).json({
       success: false,
-      error: {
-        code: err.code || 'ERROR',
-        message: err.message,
-      },
+      error: payload,
     });
   }
 
-  // Log unexpected errors with full stack trace
+  // Log unexpected errors (supports non-Error objects thrown by third-party SDKs like Razorpay)
+  const rawErr = err as unknown as {
+    message?: string;
+    stack?: string;
+    error?: { description?: string; message?: string };
+  };
+  const fallbackMessage =
+    rawErr?.message ||
+    rawErr?.error?.description ||
+    rawErr?.error?.message ||
+    'An unexpected error occurred';
+
   logger.error('Unexpected error', {
-    error: err.message,
-    stack: err.stack,
+    error: fallbackMessage,
+    stack: rawErr?.stack,
+    rawError: rawErr instanceof Error ? undefined : sanitizeForLog(rawErr),
     ...errorContext,
   });
 
@@ -80,7 +172,9 @@ export const errorHandler = (err: Error, req: Request, res: Response, _next: Nex
     success: false,
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: isProductionEnv() ? 'An unexpected error occurred' : err.message,
+      message: isProductionEnv()
+        ? 'Something went wrong on our end. Please try again.'
+        : fallbackMessage,
     },
   });
 };

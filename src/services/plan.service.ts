@@ -9,6 +9,7 @@ export interface PlanInput {
   priceMonthly: number;
   priceYearly: number;
   currency?: string;
+  regionalPricing?: Record<string, { monthly: number; yearly: number }>;
   features?: string[];
   limits?: Record<string, unknown>;
   providerIds?: Record<string, string | null>;
@@ -46,6 +47,7 @@ export class PlanService {
         priceMonthly: new Prisma.Decimal(input.priceMonthly),
         priceYearly: new Prisma.Decimal(input.priceYearly),
         currency: (input.currency || 'USD').toUpperCase(),
+        regionalPricing: (input.regionalPricing || {}) as Prisma.InputJsonValue,
         features: (input.features || []) as Prisma.InputJsonValue,
         limits: (input.limits || {}) as Prisma.InputJsonValue,
         providerIds: (input.providerIds || {}) as Prisma.InputJsonValue,
@@ -73,6 +75,9 @@ export class PlanService {
       data.priceYearly = new Prisma.Decimal(updates.priceYearly);
     }
     if (updates.currency !== undefined) data.currency = updates.currency.toUpperCase();
+    if (updates.regionalPricing !== undefined) {
+      data.regionalPricing = updates.regionalPricing as Prisma.InputJsonValue;
+    }
     if (updates.features !== undefined) {
       data.features = updates.features as Prisma.InputJsonValue;
     }

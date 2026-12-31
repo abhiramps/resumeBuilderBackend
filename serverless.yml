@@ -127,6 +127,17 @@ functions:
 
   templates:
     handler: src/handlers/templates.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
     events:
       - httpApi:
           path: /templates/{proxy+}
@@ -140,6 +151,17 @@ functions:
 
   admin:
     handler: src/handlers/admin.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
     events:
       - httpApi:
           path: /admin/{proxy+}
@@ -147,6 +169,48 @@ functions:
       - httpApi:
           path: /admin
           method: ANY
+
+  billing:
+    handler: src/handlers/billing.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
+    events:
+      - httpApi:
+          path: /billing/{proxy+}
+          method: ANY
+      - httpApi:
+          path: /billing
+          method: ANY
+
+  billingWebhooks:
+    handler: src/handlers/webhooks.handler
+    environment:
+      STRIPE_SECRET_KEY: ${env:STRIPE_SECRET_KEY, ''}
+      STRIPE_WEBHOOK_SECRET: ${env:STRIPE_WEBHOOK_SECRET, ''}
+      STRIPE_TEST_SECRET_KEY: ${env:STRIPE_TEST_SECRET_KEY, ''}
+      STRIPE_TEST_WEBHOOK_SECRET: ${env:STRIPE_TEST_WEBHOOK_SECRET, ''}
+      RAZORPAY_KEY_ID: ${env:RAZORPAY_KEY_ID, ''}
+      RAZORPAY_KEY_SECRET: ${env:RAZORPAY_KEY_SECRET, ''}
+      RAZORPAY_WEBHOOK_SECRET: ${env:RAZORPAY_WEBHOOK_SECRET, ''}
+      RAZORPAY_TEST_KEY_ID: ${env:RAZORPAY_TEST_KEY_ID, ''}
+      RAZORPAY_TEST_KEY_SECRET: ${env:RAZORPAY_TEST_KEY_SECRET, ''}
+      RAZORPAY_TEST_WEBHOOK_SECRET: ${env:RAZORPAY_TEST_WEBHOOK_SECRET, ''}
+    events:
+      - httpApi:
+          path: /webhooks/stripe
+          method: POST
+      - httpApi:
+          path: /webhooks/razorpay
+          method: POST
 
   exportPdf:
     handler: src/handlers/export.handler
@@ -168,9 +232,8 @@ functions:
     timeout: 29
     environment:
       AI_IMPORT_PROVIDER: ${env:AI_IMPORT_PROVIDER, 'none'}
-      AI_IMPORT_CONFIDENCE_THRESHOLD: ${env:AI_IMPORT_CONFIDENCE_THRESHOLD, '75'}
       AI_IMPORT_FREE_QUOTA: ${env:AI_IMPORT_FREE_QUOTA, '3'}
-      AI_IMPORT_TIMEOUT_MS: ${env:AI_IMPORT_TIMEOUT_MS, '12000'}
+      AI_IMPORT_TIMEOUT_MS: ${env:AI_IMPORT_TIMEOUT_MS, '15000'}
       AI_IMPORT_MODEL: ${env:AI_IMPORT_MODEL, ''}
       AI_IMPORT_BASE_URL: ${env:AI_IMPORT_BASE_URL, ''}
       AI_IMPORT_API_KEY: ${env:AI_IMPORT_API_KEY, ''}
@@ -179,6 +242,25 @@ functions:
     events:
       - httpApi:
           path: /resumes/parse
+          method: POST
+
+  atsAnalyze:
+    handler: src/handlers/ats.handler
+    memorySize: 1024
+    timeout: 29
+    environment:
+      AI_IMPORT_PROVIDER: ${env:AI_IMPORT_PROVIDER, 'none'}
+      AI_IMPORT_MODEL: ${env:AI_IMPORT_MODEL, ''}
+      AI_IMPORT_BASE_URL: ${env:AI_IMPORT_BASE_URL, ''}
+      AI_IMPORT_API_KEY: ${env:AI_IMPORT_API_KEY, ''}
+      CF_ACCOUNT_ID: ${env:CF_ACCOUNT_ID, ''}
+      CF_API_TOKEN: ${env:CF_API_TOKEN, ''}
+      AI_ATS_MODEL: ${env:AI_ATS_MODEL, ''}
+      AI_ATS_TIMEOUT_MS: ${env:AI_ATS_TIMEOUT_MS, '24000'}
+      AI_ATS_FREE_QUOTA: ${env:AI_ATS_FREE_QUOTA, '5'}
+    events:
+      - httpApi:
+          path: /resumes/ats-analyze
           method: POST
 
   keepAlive:

@@ -21,7 +21,10 @@ import {
   OpenAiCompatibleResumeEnhancer,
 } from '../../src/services/parser/ai-enhancer.service';
 import { extractJsonFromLlmText } from '../../src/services/parser/ai-normalizer';
-import { AiImportQuotaService } from '../../src/services/parser/ai-quota.service';
+import {
+  AiImportQuotaService,
+  currentImportPeriod,
+} from '../../src/services/parser/ai-quota.service';
 import { ResumeParserService } from '../../src/services/parser/resume-parser.service';
 import { ParsedDocument } from '../../src/types/parser.types';
 
@@ -224,7 +227,7 @@ describe('Phase 2: AI Resume Enhancer & Free-Tier Quota', () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 1 } },
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 1 } },
       });
       (prisma.user.update as jest.Mock).mockResolvedValue({});
 
@@ -247,24 +250,8 @@ describe('Phase 2: AI Resume Enhancer & Free-Tier Quota', () => {
     });
   });
 
-  describe('Hybrid triggering, 3-use free quota, and graceful fallback', () => {
-    it('skips AI when deterministic confidence >= 75 and forceAi is false (does not burn quota)', async () => {
-      const fetchMock = jest.fn();
-      global.fetch = fetchMock as unknown as typeof fetch;
-
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        subscriptionTier: 'free',
-        role: 'user',
-        preferences: {},
-      });
-
-      const enhancer = new CloudflareAiResumeEnhancer({
-        accountId: 'cf-acc',
-        apiToken: 'cf-tok',
-      });
-      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
-
-      const cleanResume = `
+  describe('Default AI enhancement, 3-use free quota, and graceful fallback', () => {
+    const CLEAN_RESUME_TEXT = `
 Jane Doe
 Senior Software Engineer
 jane@example.com | +1 415 555 0199 | San Francisco, CA
@@ -281,25 +268,108 @@ TypeScript, React, Node.js, PostgreSQL, AWS
 
 EDUCATION
 B.S. Computer Science | Stanford University | 2016 - 2020
-      `.trim();
+    `.trim();
 
-      const result = await service.parse({ rawText: cleanResume }, 'user-free-3');
+    it('runs AI by default even when deterministic confidence >= 75 and increments quota', async () => {
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: { response: JSON.stringify(SAMPLE_AI_JSON) },
+        }),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
 
-      expect(fetchMock).not.toHaveBeenCalled();
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: {},
+      });
+      (prisma.user.update as jest.Mock).mockResolvedValue({});
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+
+      const result = await service.parse({ rawText: CLEAN_RESUME_TEXT }, 'user-free-3');
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(result.meta.aiAvailable).toBe(true);
-      expect(result.meta.aiEnhanced).toBe(false);
-      expect(result.meta.aiQuota).toEqual({ used: 0, limit: 3, remaining: 3 });
-      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(result.meta.aiEnhanced).toBe(true);
+      expect(result.meta.aiFallbackReason).toBeUndefined();
+      expect(result.meta.aiQuota).toEqual({ used: 1, limit: 3, remaining: 2 });
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
     });
 
-    it('blocks AI after 3 free-tier uses and returns deterministic result with warning', async () => {
+    it('skips AI when skipAi is explicitly true (does not burn quota)', async () => {
       const fetchMock = jest.fn();
       global.fetch = fetchMock as unknown as typeof fetch;
 
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 3 } },
+        preferences: {},
+      });
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+
+      const result = await service.parse(
+        { rawText: CLEAN_RESUME_TEXT, skipAi: true },
+        'user-free-skip'
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.meta.aiAvailable).toBe(true);
+      expect(result.meta.aiEnhanced).toBe(false);
+      expect(result.meta.aiFallbackReason).toBeUndefined();
+      expect(result.meta.aiQuota).toEqual({ used: 0, limit: 3, remaining: 3 });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('bypasses AI and does not burn quota for JSON imports', async () => {
+      const fetchMock = jest.fn();
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const enhancer = new CloudflareAiResumeEnhancer({
+        accountId: 'cf-acc',
+        apiToken: 'cf-tok',
+      });
+      const service = new ResumeParserService(enhancer, new AiImportQuotaService());
+
+      const jsonResume = JSON.stringify({
+        personalInfo: {
+          fullName: 'Jane Doe',
+          email: 'jane@example.com',
+        },
+        summary: 'Backend engineer',
+      });
+
+      const result = await service.parse(
+        { rawText: jsonResume, fileName: 'resume.json' },
+        'user-free-json'
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.meta.fileType).toBe('json');
+      expect(result.meta.aiEnhanced).toBe(false);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('blocks AI on default parse after 3 free-tier uses and returns deterministic result with quota_exceeded reason', async () => {
+      const fetchMock = jest.fn();
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        subscriptionTier: 'free',
+        role: 'user',
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 3 } },
       });
 
       const enhancer = new CloudflareAiResumeEnhancer({
@@ -310,19 +380,19 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       const doc = makeMinimalDoc('Messy resume');
 
       const result = await service.parseExtractedDocument(doc, 'txt', 'messy.txt', {
-        forceAi: true,
         userId: 'user-free-capped',
       });
 
       expect(fetchMock).not.toHaveBeenCalled();
       expect(result.meta.aiEnhanced).toBe(false);
+      expect(result.meta.aiFallbackReason).toBe('quota_exceeded');
       expect(result.meta.aiQuota).toEqual({ used: 3, limit: 3, remaining: 0 });
       expect(result.meta.warnings).toEqual(
-        expect.arrayContaining([expect.stringContaining('used all 3 free AI-enhanced parses')])
+        expect.arrayContaining([expect.stringContaining('used all 3 AI-enhanced imports')])
       );
     });
 
-    it('falls back cleanly to deterministic result on HTTP 429 without burning quota', async () => {
+    it('falls back cleanly to deterministic result on HTTP 429 during default parse without burning quota', async () => {
       const fetchMock = jest.fn().mockResolvedValue({
         ok: false,
         status: 429,
@@ -333,7 +403,7 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         subscriptionTier: 'free',
         role: 'user',
-        preferences: { aiImportUsage: { count: 1 } },
+        preferences: { aiImportUsage: { period: currentImportPeriod(), count: 1 } },
       });
 
       const enhancer = new CloudflareAiResumeEnhancer({
@@ -344,12 +414,12 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       const doc = makeMinimalDoc('Messy resume');
 
       const result = await service.parseExtractedDocument(doc, 'txt', 'messy.txt', {
-        forceAi: true,
         userId: 'user-free-429',
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(result.meta.aiEnhanced).toBe(false);
+      expect(result.meta.aiFallbackReason).toBe('ai_error');
       expect(result.meta.aiQuota).toEqual({ used: 1, limit: 3, remaining: 2 });
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(result.meta.warnings).toEqual(
@@ -369,9 +439,7 @@ B.S. Computer Science | Stanford University | 2016 - 2020
           { name: 'JavaScript (ES6+)', category: 'Languages' },
           { name: 'Node.js', category: 'Backend' },
         ],
-        additionalInfo: [
-          { title: 'Languages', content: ['TypeScript', 'JavaScript (ES6+)'] },
-        ],
+        additionalInfo: [{ title: 'Languages', content: ['TypeScript', 'JavaScript (ES6+)'] }],
         customSections: [
           {
             title: 'CORE TECHNICAL SKILLS',
@@ -612,15 +680,21 @@ B.S. Computer Science | Stanford University | 2016 - 2020
       // Experience: 2 action-verb sentences moved out of description -> total 4 separate bullets, description empty
       expect(result.content.experience[0].description).toBe('');
       expect(result.content.experience[0].achievements).toHaveLength(4);
-      expect(result.content.experience[0].achievements[0]).toMatch(/^Developed and maintained responsive/);
-      expect(result.content.experience[0].achievements[1]).toMatch(/^Developed and maintained scalable/);
+      expect(result.content.experience[0].achievements[0]).toMatch(
+        /^Developed and maintained responsive/
+      );
+      expect(result.content.experience[0].achievements[1]).toMatch(
+        /^Developed and maintained scalable/
+      );
 
       // Project 1: 1 action-verb sentence moved out of description + 3 merged bullets split -> 4 bullets, description empty
       expect(result.content.projects[0].description).toBe('');
       expect(result.content.projects[0].achievements).toHaveLength(4);
       expect(result.content.projects[0].achievements[0]).toMatch(/^Built a client-facing portal/);
       expect(result.content.projects[0].achievements[1]).toMatch(/^Implemented reusable/);
-      expect(result.content.projects[0].achievements[2]).toMatch(/^Associated with the client team/);
+      expect(result.content.projects[0].achievements[2]).toMatch(
+        /^Associated with the client team/
+      );
       expect(result.content.projects[0].achievements[3]).toMatch(/^Used React latest updates/);
 
       // Project 2: genuine non-verb subtitle stays in description + 5 merged bullets split cleanly

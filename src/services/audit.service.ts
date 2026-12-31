@@ -6,7 +6,16 @@ import { logger } from '../utils/logger';
 export interface AuditLogInput {
   adminId: string;
   action: string;
-  entityType: 'template' | 'user' | 'resume' | 'setting' | 'plan';
+  entityType:
+    | 'template'
+    | 'user'
+    | 'resume'
+    | 'setting'
+    | 'plan'
+    | 'billing_gateway'
+    | 'subscription'
+    | 'payment'
+    | 'webhook_event';
   entityId?: string | null;
   beforeData?: unknown;
   afterData?: unknown;

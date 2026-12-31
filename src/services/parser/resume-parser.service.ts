@@ -15,7 +15,7 @@ import {
   SectionParseReport,
   SupportedImportFileType,
 } from '../../types/parser.types';
-import { BadRequestError } from '../../utils/errors';
+import { BadRequestError, PayloadTooLargeError } from '../../utils/errors';
 import { logger } from '../../utils/logger';
 import { createAiResumeEnhancer, AiResumeEnhancer } from './ai-enhancer.service';
 import { AiImportQuotaService } from './ai-quota.service';
@@ -84,17 +84,24 @@ function detectFileType(
   const mime = (mimeType || '').toLowerCase();
 
   if (ext === 'pdf' || mime === 'application/pdf') {
-    throw new BadRequestError('The uploaded file does not appear to be a valid PDF document.');
+    throw new BadRequestError(
+      'The uploaded file does not appear to be a valid PDF document.',
+      'INVALID_PDF_FILE'
+    );
   }
   if (
     ext === 'docx' ||
     mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
-    throw new BadRequestError('The uploaded file does not appear to be a valid DOCX document.');
+    throw new BadRequestError(
+      'The uploaded file does not appear to be a valid DOCX document.',
+      'INVALID_DOCX_FILE'
+    );
   }
   if (ext === 'doc' || mime === 'application/msword') {
     throw new BadRequestError(
-      'Legacy .doc format is not supported. Please save your resume as .docx or .pdf and upload again.'
+      'Legacy .doc format is not supported. Please save your resume as .docx or .pdf and upload again.',
+      'LEGACY_DOC_UNSUPPORTED'
     );
   }
   if (ext === 'json' || mime === 'application/json') {
@@ -115,7 +122,10 @@ function detectFileType(
     return 'txt';
   }
 
-  throw new BadRequestError('Unsupported file format. Please upload a PDF, DOCX, TXT, or JSON file.');
+  throw new BadRequestError(
+    'Unsupported file format. Please upload a PDF, DOCX, TXT, or JSON file.',
+    'UNSUPPORTED_FILE_FORMAT'
+  );
 }
 
 function buildSuggestedTitle(fullName: string, fileName?: string): string {
@@ -123,7 +133,10 @@ function buildSuggestedTitle(fullName: string, fileName?: string): string {
     return `${fullName.trim()}'s Resume`;
   }
   if (fileName) {
-    const base = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    const base = fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
     if (base.length >= 2) {
       return `${base} (Imported)`;
     }
@@ -140,12 +153,6 @@ export class ResumeParserService {
     this.quotaService = quotaService || new AiImportQuotaService();
   }
 
-  private getConfidenceThreshold(): number {
-    const parsed = parseInt(process.env.AI_IMPORT_CONFIDENCE_THRESHOLD || '', 10);
-    if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 100) return parsed;
-    return 75;
-  }
-
   /**
    * Parse an uploaded file (base64) or raw pasted text into a structured ParseResumeResponse.
    */
@@ -153,7 +160,10 @@ export class ResumeParserService {
     if (input.rawText && input.rawText.trim().length > 0) {
       const trimmed = input.rawText.trim();
       if (Buffer.byteLength(trimmed, 'utf8') > MAX_IMPORT_FILE_BYTES) {
-        throw new BadRequestError('Pasted resume text exceeds the 5 MB limit.');
+        throw new PayloadTooLargeError(
+          'Pasted resume text exceeds the 5 MB limit.',
+          'TEXT_TOO_LARGE'
+        );
       }
       // Allow pasting raw JSON too
       if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
@@ -166,22 +176,29 @@ export class ResumeParserService {
       const doc = extractTextDocument(trimmed);
       return this.parseExtractedDocument(doc, 'txt', input.fileName || 'pasted-resume.txt', {
         forceAi: input.forceAi,
+        skipAi: input.skipAi,
         userId,
       });
     }
 
     if (!input.contentBase64) {
-      throw new BadRequestError('Either a resume file or raw resume text is required.');
+      throw new BadRequestError(
+        'Either a resume file or raw resume text is required.',
+        'EMPTY_IMPORT_INPUT'
+      );
     }
 
     const cleanBase64 = input.contentBase64.replace(/^data:[^;]+;base64,/, '').trim();
     const buffer = Buffer.from(cleanBase64, 'base64');
 
     if (buffer.length === 0) {
-      throw new BadRequestError('Uploaded file is empty.');
+      throw new BadRequestError('Uploaded file is empty.', 'EMPTY_FILE');
     }
     if (buffer.length > MAX_IMPORT_FILE_BYTES) {
-      throw new BadRequestError('File size exceeds the 5 MB maximum limit.');
+      throw new PayloadTooLargeError(
+        'File size exceeds the 5 MB maximum limit.',
+        'FILE_TOO_LARGE'
+      );
     }
 
     const fileName = input.fileName || 'resume';
@@ -192,7 +209,8 @@ export class ResumeParserService {
         return extractJsonResume(buffer.toString('utf8'), fileName);
       } catch (err) {
         throw new BadRequestError(
-          err instanceof Error ? err.message : 'Failed to parse JSON resume file.'
+          err instanceof Error ? err.message : 'Failed to parse JSON resume file.',
+          'INVALID_JSON_RESUME'
         );
       }
     }
@@ -205,10 +223,14 @@ export class ResumeParserService {
         logger.warn('PDF extraction failed', {
           fileName,
           error: err instanceof Error ? err.message : String(err),
-          cause: err instanceof Error && 'cause' in err ? String((err as { cause?: unknown }).cause) : undefined,
+          cause:
+            err instanceof Error && 'cause' in err
+              ? String((err as { cause?: unknown }).cause)
+              : undefined,
         });
         throw new BadRequestError(
-          'Could not read this PDF file. It may be password-protected or corrupted.'
+          'Could not read this PDF file. It may be password-protected or corrupted.',
+          'PDF_EXTRACTION_FAILED'
         );
       }
       if (document.isScannedPdf) {
@@ -226,7 +248,8 @@ export class ResumeParserService {
           error: err instanceof Error ? err.message : String(err),
         });
         throw new BadRequestError(
-          'Could not read this DOCX file. Please ensure it is a valid Microsoft Word (.docx) document.'
+          'Could not read this DOCX file. Please ensure it is a valid Microsoft Word (.docx) document.',
+          'DOCX_EXTRACTION_FAILED'
         );
       }
     } else {
@@ -235,12 +258,14 @@ export class ResumeParserService {
 
     if (document.lines.length === 0) {
       throw new BadRequestError(
-        'No readable text was found in this file. Please try another file or use "Paste Text".'
+        'No readable text was found in this file. Please try another file or use "Paste Text".',
+        'NO_READABLE_TEXT'
       );
     }
 
     return this.parseExtractedDocument(document, fileType, fileName, {
       forceAi: input.forceAi,
+      skipAi: input.skipAi,
       userId,
     });
   }
@@ -253,7 +278,7 @@ export class ResumeParserService {
     document: ParsedDocument,
     fileType: SupportedImportFileType,
     fileName: string,
-    options: { forceAi?: boolean; userId?: string } = {}
+    options: { forceAi?: boolean; skipAi?: boolean; userId?: string } = {}
   ): Promise<ParseResumeResponse> {
     const { headerLines, sections, unmappedLines } = classifyDocumentSections(document.lines);
     const personalInfo = parsePersonalInfo(headerLines, document.lines, document.hyperlinks);
@@ -418,26 +443,34 @@ export class ResumeParserService {
     });
     sectionReports.sort(
       (a, b) =>
-        DEFAULT_SECTION_ORDER_PRIORITY[a.mappedType] -
-        DEFAULT_SECTION_ORDER_PRIORITY[b.mappedType]
+        DEFAULT_SECTION_ORDER_PRIORITY[a.mappedType] - DEFAULT_SECTION_ORDER_PRIORITY[b.mappedType]
     );
 
     // Build actionable warnings & overall confidence score (0..100)
     const warnings: string[] = [];
-    if (!personalInfo.fullName) warnings.push('Could not reliably detect your full name — please fill it in below.');
+    if (!personalInfo.fullName)
+      warnings.push('Could not reliably detect your full name — please fill it in below.');
     if (!personalInfo.email) warnings.push('No email address was detected.');
     if (!personalInfo.phone) warnings.push('No phone number was detected.');
     if (document.layoutType === 'two-column') {
-      warnings.push('Two-column layout detected — please verify section ordering and entries below.');
+      warnings.push(
+        'Two-column layout detected — please verify section ordering and entries below.'
+      );
     }
     if (totalDefaultedMonths > 0) {
-      warnings.push('Some year-only dates were defaulted to January (YYYY-01) for editor compatibility.');
+      warnings.push(
+        'Some year-only dates were defaulted to January (YYYY-01) for editor compatibility.'
+      );
     }
     if (sectionReports.some((r) => r.matchReason === 'content-inferred')) {
-      warnings.push('One or more non-standard headings were mapped automatically by analyzing their content — please confirm.');
+      warnings.push(
+        'One or more non-standard headings were mapped automatically by analyzing their content — please confirm.'
+      );
     }
     if (sectionReports.some((r) => r.mappedType === 'custom')) {
-      warnings.push('Unrecognized section(s) were preserved as Custom Sections so no content was lost. You can reassign them below.');
+      warnings.push(
+        'Unrecognized section(s) were preserved as Custom Sections so no content was lost. You can reassign them below.'
+      );
     }
 
     // Weighted confidence calculation
@@ -490,25 +523,24 @@ export class ResumeParserService {
       },
     };
 
-    // Hybrid Phase 2 AI Enhancer: auto-runs below confidence threshold OR when user requests forceAi
+    // Phase 2 AI Enhancer: runs by default whenever an AI provider is enabled (unless skipAi is true)
     if (aiAvailable) {
       const quota = await this.quotaService.getQuota(options.userId);
       result.meta.aiQuota = quota;
 
-      const threshold = this.getConfidenceThreshold();
-      const shouldEnhance = Boolean(options.forceAi) || overallConfidence < threshold;
+      const shouldEnhance = options.skipAi !== true;
 
       if (shouldEnhance) {
         const hasRemainingQuota = quota.limit === -1 || quota.remaining > 0;
         if (!hasRemainingQuota) {
-          if (options.forceAi) {
-            result.meta.warnings.push(
-              `You have used all ${quota.limit} free AI-enhanced parses. You can still review and edit the parsed fields below.`
-            );
-          }
+          result.meta.aiFallbackReason = 'quota_exceeded';
+          result.meta.warnings.push(
+            `You have used all ${quota.limit} AI-enhanced imports included in your plan this month. You can still review and edit the parsed fields below, or upgrade your plan for more.`
+          );
           return result;
         }
 
+        const startedAt = Date.now();
         try {
           const enhanced = await this.aiEnhancer.enhance(document, result);
           const updatedQuota = await this.quotaService.recordUsage(options.userId);
@@ -518,13 +550,13 @@ export class ResumeParserService {
           logger.warn('AI resume enhancement failed; falling back to deterministic result', {
             provider: this.aiEnhancer.provider,
             fileName,
+            elapsedMs: Date.now() - startedAt,
             error: err instanceof Error ? err.message : String(err),
           });
-          if (options.forceAi) {
-            result.meta.warnings.push(
-              'AI enhancement was temporarily unavailable — showing deterministic parse instead.'
-            );
-          }
+          result.meta.aiFallbackReason = 'ai_error';
+          result.meta.warnings.push(
+            'AI enhancement was temporarily unavailable — showing deterministic parse instead.'
+          );
           return result;
         }
       }
