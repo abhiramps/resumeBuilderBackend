@@ -15,6 +15,10 @@ export function serializeBigInt<T>(obj: T): T {
     return obj.map((item) => serializeBigInt(item)) as unknown as T;
   }
 
+  if (obj instanceof Date || typeof (obj as { toJSON?: unknown }).toJSON === 'function') {
+    return obj;
+  }
+
   if (typeof obj === 'object') {
     const serialized: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
