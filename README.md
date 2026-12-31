@@ -28,8 +28,9 @@ resumeBuilderBackend/
 │   ├── unit/              # Unit tests
 │   └── integration/       # Supertest integration tests
 ├── prisma/                # Prisma schema, migrations, and seed
-├── scripts/               # Operational scripts (Lambda layer build, user sync)
-├── docs/                  # API reference and usage examples
+├── email-templates/       # Branded Supabase Auth HTML templates (confirm, reset, email change)
+├── scripts/               # Operational scripts (Lambda layer build, user sync, email template sync)
+├── docs/                  # API reference, payment gateways guide, and email verification guide
 ├── eslint.config.mjs      # ESLint v9 flat config
 └── serverless.yml         # AWS Lambda & HTTP API Gateway definition
 ```
@@ -89,6 +90,7 @@ npm run prisma:seed      # Seed default templates, system settings, and plans
 npm run prisma:studio    # Open Prisma Studio
 npm run admin:promote -- <email> [user|admin|super_admin]  # Promote/demote admin user
 npm run sync:users       # Sync users from Supabase Auth to Postgres
+npm run email:sync-templates -- --dry-run                  # Preview/sync branded auth email templates to Supabase (see docs/EMAIL_VERIFICATION_GUIDE.md)
 
 # Deployment
 npm run deploy:dev       # Deploy to AWS dev stage (.env.dev)
