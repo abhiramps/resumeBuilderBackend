@@ -3,6 +3,7 @@ import { app } from '../../src/handlers/admin';
 import { prisma } from '../../src/utils/prisma';
 import { supabase } from '../../src/utils/supabase';
 import { evictRoleCache, evictToken } from '../../src/middleware/auth.middleware';
+import { serializeBigInt } from '../../src/utils/serialization';
 
 jest.mock('../../src/utils/supabase', () => ({
   supabase: {
@@ -72,8 +73,10 @@ describe('Admin Phase 3 Handler (Users, Resumes, Audit Logs)', () => {
     evictToken('super-jwt');
   });
 
-  it('GET /admin/users returns paginated user list with serialized BigInt', async () => {
+  it('GET /admin/users returns paginated user list with serialized BigInt and valid ISO dates', async () => {
     const authHeader = mockAuth('admin-1', 'admin-jwt', 'admin');
+    const joinedAt = new Date('2026-06-15T10:30:00.000Z');
+    const lastLoginAt = new Date('2026-12-30T08:00:00.000Z');
     (prisma.user.findMany as jest.Mock).mockResolvedValueOnce([
       {
         id: 'u1',
@@ -81,6 +84,9 @@ describe('Admin Phase 3 Handler (Users, Resumes, Audit Logs)', () => {
         fullName: 'Jane Doe',
         role: 'user',
         storageUsedBytes: BigInt(1024),
+        createdAt: joinedAt,
+        updatedAt: joinedAt,
+        lastLoginAt,
         _count: { resumes: 3 },
       },
     ]);
@@ -90,7 +96,27 @@ describe('Admin Phase 3 Handler (Users, Resumes, Audit Logs)', () => {
     expect(res.status).toBe(200);
     expect(res.body.users).toHaveLength(1);
     expect(res.body.users[0].storageUsedBytes).toBe('1024');
+    expect(res.body.users[0].createdAt).toBe(joinedAt.toISOString());
+    expect(res.body.users[0].lastLoginAt).toBe(lastLoginAt.toISOString());
     expect(res.body.pagination.total).toBe(1);
+  });
+
+  it('serializeBigInt preserves Date instances and nested Dates while stringifying BigInt', () => {
+    const createdAt = new Date('2026-03-01T12:00:00.000Z');
+    const nestedDate = new Date('2026-04-02T15:45:00.000Z');
+    const result = serializeBigInt({
+      storageUsedBytes: BigInt(2048),
+      createdAt,
+      lastLoginAt: null,
+      resumes: [{ id: 'r1', updatedAt: nestedDate }],
+    });
+
+    expect(result.storageUsedBytes).toBe('2048');
+    expect(result.createdAt).toBeInstanceOf(Date);
+    expect(result.createdAt.toISOString()).toBe('2026-03-01T12:00:00.000Z');
+    expect(result.lastLoginAt).toBeNull();
+    expect(result.resumes[0].updatedAt).toBeInstanceOf(Date);
+    expect(result.resumes[0].updatedAt.toISOString()).toBe('2026-04-02T15:45:00.000Z');
   });
 
   it('PATCH /admin/users/:id blocks regular admin from changing user role', async () => {
