@@ -71,7 +71,13 @@ describe('import-resume Lambda handler (POST /resumes/parse)', () => {
 
   it('returns 400 validation error when neither contentBase64 nor rawText is provided', async () => {
     (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-      data: { user: { id: 'user-1', email: 'test@example.com' } },
+      data: {
+        user: {
+          id: 'user-1',
+          email: 'test@example.com',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
       error: null,
     });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
@@ -91,7 +97,13 @@ describe('import-resume Lambda handler (POST /resumes/parse)', () => {
 
   it('parses pasted resume text deterministically when AI provider is disabled', async () => {
     (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-      data: { user: { id: 'user-1', email: 'test@example.com' } },
+      data: {
+        user: {
+          id: 'user-1',
+          email: 'test@example.com',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
       error: null,
     });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
@@ -130,7 +142,13 @@ describe('import-resume Lambda handler (POST /resumes/parse)', () => {
     }));
 
     (supabase.auth.getUser as jest.Mock).mockResolvedValue({
-      data: { user: { id: 'user-1', email: 'test@example.com' } },
+      data: {
+        user: {
+          id: 'user-1',
+          email: 'test@example.com',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
       error: null,
     });
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
