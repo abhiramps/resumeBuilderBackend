@@ -51,7 +51,13 @@ const mockedUserFindUnique = prisma.user.findUnique as jest.Mock;
 
 function mockAuth(id: string, token: string, role: 'admin' | 'super_admin' = 'admin') {
   mockedGetUser.mockResolvedValueOnce({
-    data: { user: { id, email: `${id}@example.com` } },
+    data: {
+      user: {
+        id,
+        email: `${id}@example.com`,
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+      },
+    },
     error: null,
   });
   mockedUserFindUnique.mockResolvedValueOnce({ role, isActive: true });

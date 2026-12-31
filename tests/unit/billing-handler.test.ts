@@ -47,7 +47,13 @@ const mockedGetUser = supabase.auth.getUser as jest.Mock;
 
 function mockUserAuth(token = 'user-jwt') {
   mockedGetUser.mockResolvedValueOnce({
-    data: { user: { id: 'user-1', email: 'user@example.com' } },
+    data: {
+      user: {
+        id: 'user-1',
+        email: 'user@example.com',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+      },
+    },
     error: null,
   });
   return `Bearer ${token}`;

@@ -78,7 +78,13 @@ describe('VersionService & Route Ordering', () => {
 
   it('routes GET /resumes/:resumeId/versions/compare to compare handler (not :versionId)', async () => {
     mockGetUser.mockResolvedValueOnce({
-      data: { user: { id: 'user-1', email: 'test@example.com' } },
+      data: {
+        user: {
+          id: 'user-1',
+          email: 'test@example.com',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+        },
+      },
       error: null,
     });
 

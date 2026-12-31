@@ -85,7 +85,13 @@ const VALID_BLUEPRINT = {
 
 function mockAdminAuth(token = 'admin-jwt', role: 'user' | 'admin' | 'super_admin' = 'admin') {
   mockedGetUser.mockResolvedValueOnce({
-    data: { user: { id: 'admin-1', email: 'admin@example.com' } },
+    data: {
+      user: {
+        id: 'admin-1',
+        email: 'admin@example.com',
+        email_confirmed_at: '2026-01-01T00:00:00Z',
+      },
+    },
     error: null,
   });
   mockedUserFindUnique.mockResolvedValueOnce({ role, isActive: true });

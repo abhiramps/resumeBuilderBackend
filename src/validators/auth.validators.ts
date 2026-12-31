@@ -21,6 +21,7 @@ export const refreshTokenSchema = Joi.object({
 
 export const verifyEmailSchema = Joi.object({
   token: Joi.string().min(1).required(),
+  type: Joi.string().valid('email', 'signup', 'email_change').default('email'),
 });
 
 export const resendVerificationSchema = Joi.object({

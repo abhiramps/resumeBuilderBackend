@@ -11,7 +11,11 @@ import {
   verifyEmailSchema,
   resendVerificationSchema,
 } from '../validators/auth.validators';
-import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import {
+  authenticate,
+  authenticateAllowUnverified,
+  AuthRequest,
+} from '../middleware/auth.middleware';
 import { createApp, mountRouter } from '../utils/create-app';
 import { BadRequestError } from '../utils/errors';
 
@@ -41,8 +45,8 @@ router.post('/signin', validateRequest(signInSchema), async (req, res, next) => 
   }
 });
 
-// Sign out
-router.post('/signout', authenticate, async (req: AuthRequest, res, next) => {
+// Sign out (allow unconfirmed tokens to sign out cleanly)
+router.post('/signout', authenticateAllowUnverified, async (req: AuthRequest, res, next) => {
   try {
     await authService.signOut(req.accessToken!);
     res.json({ message: 'Signed out successfully' });
@@ -64,7 +68,7 @@ router.post('/reset-password', validateRequest(resetPasswordSchema), async (req,
 // Verify email
 router.post('/verify', validateRequest(verifyEmailSchema), async (req, res, next) => {
   try {
-    await authService.verifyEmail(req.body.token);
+    await authService.verifyEmail(req.body.token, req.body.type);
     res.json({ message: 'Email verified successfully' });
   } catch (error) {
     next(error);

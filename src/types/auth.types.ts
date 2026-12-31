@@ -12,8 +12,10 @@ export interface SignInData {
 }
 
 export type EnrichedAuthUser = User & {
+  role?: string;
   fullName?: string;
   avatarUrl?: string;
+  isEmailVerified?: boolean;
 };
 
 export interface AuthResponse {
