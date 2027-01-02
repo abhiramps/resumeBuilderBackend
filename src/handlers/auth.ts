@@ -10,6 +10,7 @@ import {
   refreshTokenSchema,
   verifyEmailSchema,
   resendVerificationSchema,
+  googleIdTokenSchema,
 } from '../validators/auth.validators';
 import {
   authenticate,
@@ -83,6 +84,20 @@ router.post(
     try {
       await authService.resendVerificationEmail(req.body.email);
       res.json({ message: 'Verification email sent' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Native mobile Google Sign-In via Credential Manager ID token (registered before /oauth/:provider)
+router.post(
+  '/oauth/id-token',
+  validateRequest(googleIdTokenSchema),
+  async (req, res, next) => {
+    try {
+      const result = await authService.signInWithGoogleIdToken(req.body.idToken, req.body.nonce);
+      res.json(result);
     } catch (error) {
       next(error);
     }

@@ -218,6 +218,7 @@ export const updateResumeSchema = Joi.object({
   templateId: Joi.string().optional().max(100),
   content: contentUpdateSchema.optional(),
   status: Joi.string().valid('draft', 'published').optional(),
+  expectedUpdatedAt: Joi.string().isoDate().optional(),
 });
 
 export const parseResumeSchema = Joi.object({

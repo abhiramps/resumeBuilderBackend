@@ -10,6 +10,8 @@ const SENSITIVE_KEYS = new Set([
   'confirmpassword',
   'currentpassword',
   'token',
+  'idtoken',
+  'id_token',
   'access_token',
   'accesstoken',
   'refresh_token',

@@ -108,7 +108,7 @@ router.get('/search', authenticate, async (req: AuthRequest, res, next) => {
 // List resumes
 router.get('/', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const { page, limit, status, template, sortBy, sortOrder } = req.query;
+    const { page, limit, status, template, sortBy, sortOrder, includePreview } = req.query;
     const pageNum = parsePositiveInt(page, 1);
     const limitNum = parsePositiveInt(limit, 10, 100);
 
@@ -119,6 +119,7 @@ router.get('/', authenticate, async (req: AuthRequest, res, next) => {
       template: template as string | undefined,
       sortBy: sortBy as 'updatedAt' | 'createdAt' | 'title' | undefined,
       sortOrder: sortOrder as 'asc' | 'desc' | undefined,
+      includePreview: includePreview === 'true',
     });
 
     res.set('Cache-Control', 'private, max-age=1');

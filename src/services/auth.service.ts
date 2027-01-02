@@ -273,6 +273,63 @@ export class AuthService {
     return { url: data.url };
   }
 
+  async signInWithGoogleIdToken(idToken: string, nonce?: string): Promise<AuthResponse> {
+    const client = createStatelessSupabaseClient();
+    const { data, error } = await client.auth.signInWithIdToken({
+      provider: 'google',
+      token: idToken,
+      ...(nonce ? { nonce } : {}),
+    });
+
+    if (error) throw mapSupabaseAuthError(error);
+
+    if (!data.user || !data.session) {
+      throw new UnauthorizedError('Failed to verify Google sign-in token.', 'AUTH_INVALID_CREDENTIALS');
+    }
+
+    if (!data.user.email_confirmed_at) {
+      throw new UnauthorizedError(
+        'Please verify your email address before signing in.',
+        'EMAIL_NOT_CONFIRMED'
+      );
+    }
+
+    const dbUser = await prisma.user.upsert({
+      where: { id: data.user.id },
+      update: {
+        lastLoginAt: new Date(),
+        ...(data.user.user_metadata?.avatar_url
+          ? { avatarUrl: data.user.user_metadata.avatar_url }
+          : {}),
+      },
+      create: {
+        id: data.user.id,
+        email: data.user.email!,
+        fullName: data.user.user_metadata?.full_name || data.user.email!,
+        avatarUrl: data.user.user_metadata?.avatar_url,
+        lastLoginAt: new Date(),
+      },
+    });
+
+    if (dbUser && dbUser.isActive === false) {
+      await Promise.resolve(supabaseAdmin.auth.admin.signOut(data.session.access_token, 'local')).catch(
+        () => undefined
+      );
+      throw new ForbiddenError('Account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
+
+    return {
+      user: {
+        ...data.user,
+        role: dbUser.role,
+        fullName: dbUser.fullName ?? undefined,
+        avatarUrl: dbUser.avatarUrl ?? undefined,
+        isEmailVerified: Boolean(data.user.email_confirmed_at),
+      },
+      session: data.session,
+    };
+  }
+
   async handleOAuthCallback(code: string): Promise<AuthResponse> {
     const client = createStatelessSupabaseClient();
     const { data, error } = await client.auth.exchangeCodeForSession(code);

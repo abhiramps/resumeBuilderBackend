@@ -27,3 +27,8 @@ export const verifyEmailSchema = Joi.object({
 export const resendVerificationSchema = Joi.object({
   email: Joi.string().email().required(),
 });
+
+export const googleIdTokenSchema = Joi.object({
+  idToken: Joi.string().min(10).max(8192).required(),
+  nonce: Joi.string().max(512).optional(),
+});

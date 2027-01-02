@@ -225,6 +225,9 @@ functions:
       - httpApi:
           path: /resumes/export
           method: POST
+      - httpApi:
+          path: /resumes/{id}/export-pdf
+          method: POST
 
   importResume:
     handler: src/handlers/import-resume.handler
@@ -283,6 +286,7 @@ custom:
     production: true
     dev: false
   serverless-offline:
+    host: 127.0.0.1
     httpPort: ${self:provider.environment.PORT}
     noPrependStageInUrl: true
 

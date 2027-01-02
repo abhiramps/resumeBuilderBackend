@@ -1,3 +1,11 @@
+export interface ResumePreviewSummary {
+  fullName: string;
+  title: string;
+  summarySnippet: string;
+  headlineRoles: Array<{ role: string; company: string }>;
+  skillCount: number;
+}
+
 export interface Resume {
   id: string;
   userId: string;
@@ -5,6 +13,7 @@ export interface Resume {
   description?: string | null;
   templateId: string;
   content: ResumeContent;
+  previewSummary?: ResumePreviewSummary;
   status: 'draft' | 'published';
   isPublic: boolean;
   publicSlug: string | null;
@@ -123,6 +132,7 @@ export interface UpdateResumeData {
   templateId?: string;
   content?: ResumeContent;
   status?: 'draft' | 'published';
+  expectedUpdatedAt?: string;
 }
 
 export interface ResumeListOptions {
@@ -132,6 +142,7 @@ export interface ResumeListOptions {
   template?: string;
   sortBy?: 'updatedAt' | 'createdAt' | 'title';
   sortOrder?: 'asc' | 'desc';
+  includePreview?: boolean;
 }
 
 export interface ResumeSearchOptions {

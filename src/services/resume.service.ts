@@ -6,12 +6,13 @@ import {
   ResumeListOptions,
   ResumeSearchOptions,
   ResumeContent,
+  ResumePreviewSummary,
 } from '../types/resume.types';
 import { ShareResumeResponse, PublicResumeView, ResumeAnalytics } from '../types/sharing.types';
 import { ExportedResume, ImportResumeData, BulkExportData } from '../types/import-export.types';
 import { assertCanCreateResume } from '../utils/subscription-limits';
 import { entitlementService } from './billing/entitlement.service';
-import { NotFoundError, BadRequestError } from '../utils/errors';
+import { NotFoundError, BadRequestError, ConflictError } from '../utils/errors';
 import { Prisma } from '@prisma/client';
 import { nanoid } from 'nanoid';
 import { config } from '../config';
@@ -31,6 +32,40 @@ const RESUME_LIST_SELECT = {
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ResumeSelect;
+
+function buildPreviewSummary(rawContent: unknown): ResumePreviewSummary {
+  const content =
+    rawContent && typeof rawContent === 'object' ? (rawContent as Record<string, unknown>) : {};
+  const personal =
+    content.personalInfo && typeof content.personalInfo === 'object'
+      ? (content.personalInfo as Record<string, unknown>)
+      : {};
+  const summaryText = typeof content.summary === 'string' ? content.summary.trim() : '';
+  const summarySnippet =
+    summaryText.length > 140 ? `${summaryText.slice(0, 137).trimEnd()}...` : summaryText;
+  const experience = Array.isArray(content.experience) ? content.experience : [];
+  const headlineRoles = experience
+    .slice(0, 2)
+    .map((entry) => {
+      const item = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+      const role =
+        (typeof item.jobTitle === 'string' && item.jobTitle.trim()) ||
+        (typeof item.position === 'string' && item.position.trim()) ||
+        '';
+      const company = typeof item.company === 'string' ? item.company.trim() : '';
+      return { role, company };
+    })
+    .filter((r) => r.role || r.company);
+  const skills = Array.isArray(content.skills) ? content.skills : [];
+
+  return {
+    fullName: typeof personal.fullName === 'string' ? personal.fullName.trim() : '',
+    title: typeof personal.title === 'string' ? personal.title.trim() : '',
+    summarySnippet,
+    headlineRoles,
+    skillCount: skills.length,
+  };
+}
 
 export class ResumeService {
   async create(userId: string, data: CreateResumeData): Promise<Resume> {
@@ -82,6 +117,7 @@ export class ResumeService {
       template,
       sortBy = 'updatedAt',
       sortOrder = 'desc',
+      includePreview = false,
     } = options;
     const offset = (page - 1) * limit;
 
@@ -102,20 +138,32 @@ export class ResumeService {
       orderBy.updatedAt = sortOrder;
     }
 
+    const select = includePreview ? { ...RESUME_LIST_SELECT, content: true } : RESUME_LIST_SELECT;
+
     const [resumes, total] = await Promise.all([
       prisma.resume.findMany({
         where,
         orderBy,
         skip: offset,
         take: limit,
-        // Exclude large content field from list view for better performance
-        select: RESUME_LIST_SELECT,
+        // Exclude large content field from list view unless lightweight preview projection is requested
+        select,
       }),
       prisma.resume.count({ where }),
     ]);
 
+    const mapped = includePreview
+      ? resumes.map((row) => {
+          const { content, ...rest } = row as Record<string, unknown>;
+          return {
+            ...rest,
+            previewSummary: buildPreviewSummary(content),
+          };
+        })
+      : resumes;
+
     return {
-      resumes: resumes as unknown as Resume[],
+      resumes: mapped as unknown as Resume[],
       total,
     };
   }
@@ -231,6 +279,31 @@ export class ResumeService {
     if (updates.status !== undefined) updateData.status = updates.status;
     if (updates.content !== undefined)
       updateData.content = updates.content as Prisma.InputJsonValue;
+
+    // Optional atomic optimistic concurrency guard for mobile offline sync
+    if (updates.expectedUpdatedAt) {
+      const expectedDate = new Date(updates.expectedUpdatedAt);
+      if (!Number.isNaN(expectedDate.getTime())) {
+        const result = await prisma.resume.updateMany({
+          where: {
+            id: resumeId,
+            userId,
+            deletedAt: null,
+            updatedAt: { lte: expectedDate },
+          },
+          data: updateData,
+        });
+        if (result.count === 0) {
+          const latest = await this.getById(resumeId, userId);
+          throw new ConflictError(
+            'This resume was updated on another device.',
+            'RESUME_CONFLICT',
+            { latest }
+          );
+        }
+        return this.getById(resumeId, userId);
+      }
+    }
 
     const resume = await prisma.resume.update({
       where: { id: resumeId },
